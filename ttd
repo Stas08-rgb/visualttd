@@ -1,0 +1,1664 @@
+-- ttd_unit_browser.luau | executor, лобби/матч TTD, мобила + ПК
+-- База юнитов (Rare+, без Basic/Uncommon) с вкладками по редкостям.
+-- Кнопки: 5 слотов (1-5), "Spawn to inv" (локальная копия, без дублей), "Equip to slot".
+-- Спавна в матче нет — только инвентарь и слоты. Клик по локальной карточке в инвентаре тоже одевает в слот.
+-- Кнопка UNITS для телефона, F3 на ПК.
+-- База юнитов вшита в этот же файл (494 шт., Rare+): отдельный ttd_units.luau не нужен.
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+-- ============================================================
+-- 1. MultiboxFramework
+-- ============================================================
+local ok_mf, MF = pcall(require, RS:WaitForChild("MultiboxFramework"))
+if not ok_mf or type(MF) ~= "table" then
+    warn("[TTD] MultiboxFramework failed to load: " .. tostring(MF))
+    return
+end
+local t0 = os.clock()
+while not MF.Loaded and os.clock() - t0 < 30 do
+    task.wait(0.1)
+end
+
+-- ============================================================
+-- 2. База юнитов: файл ttd_units.luau -> runtime TroopDatas
+-- ============================================================
+local COMMON = { Basic = true, Uncommon = true }
+
+-- База юнитов (Rare+, без Basic/Uncommon) вшита в скрипт: 494 юнита.
+-- fields: n=model name, d=display, r=rarity, p=place cost, i=icon, o=order, t=tags
+local UNITS = {
+  {n="TVMan",d="TV Man",r="Rare",p=200,i="rbxassetid://16049129982",o=200,t={}},
+  {n="SpeakerHelicopter",d="Speaker Helicopter",r="Rare",p=150,i="rbxassetid://15953181656",o=201,t={}},
+  {n="LargeSpeakerman",d="Large Speakerman",r="Rare",p=180,i="rbxassetid://16124836922",o=202,t={}},
+  {n="MonsterSpeakerman",d="Monster Speakerman",r="Rare",p=300,i="rbxassetid://16104026574",o=203,t={}},
+  {n="BrownSuitCameraman",d="Brown Suit Cameraman",r="Rare",p=150,i="rbxassetid://16102725357",o=204,t={}},
+  {n="TurkeySpeakerman",d="Turkey Speakerman",r="Rare",p=150,i="rbxassetid://16124832535",o=205,t={"AOE"}},
+  {n="FireworkCameraman",d="Firework Cameraman",r="Rare",p=100,i="rbxassetid://15941754160",o=206,t={"Splash"}},
+  {n="SpeakerwomansRoseFarm",d="Speakerwoman\\'s Rose Farm",r="Rare",p=150,i="rbxassetid://16366826951",o=207,t={"Farm"}},
+  {n="OhioCameraman",d="Ohio Cameraman",r="Rare",p=100,i="rbxassetid://16972027906",o=208,t={}},
+  {n="PendulumClockman",d="Pendulum Clockman",r="Rare",p=250,i="rbxassetid://17448162364",o=209,t={"Splash"}},
+  {n="SunglassesSpeakerman",d="Sunglasses Speakerman",r="Rare",p=150,i="rbxassetid://18444854299",o=210,t={}},
+  {n="MafiaToiletUnit",d="Mafia Toilet",r="Rare",p=1000,i="rbxassetid://137736717771224",o=211,t={"Splash"}},
+  {n="ScientistToiletUnit",d="Scientist Toilet",r="Rare",p=600,i="rbxassetid://133705831058252",o=212,t={"Movable"}},
+  {n="GunPencilman",d="Gun Pencilman",r="Rare",p=250,i="rbxassetid://113021942176497",o=213,t={}},
+  {n="UpgradedRefinedDrillman",d="Upgraded Refined Drillman",r="Rare",p=300,i="rbxassetid://114467955120673",o=214,t={}},
+  {n="CandyLauncherSpeakerman",d="Candy Launcher Speakerman",r="Rare",p=200,i="rbxassetid://71734959662830",o=215,t={"Splash"}},
+  {n="ThumbUpSpeakerMan",d="Thumbs Up Speaker Man",r="Rare",p=200,i="rbxassetid://76177397438860",o=216,t={}},
+  {n="TurkeyTVMan",d="Turkey TV Man",r="Rare",p=400,i="rbxassetid://75748295988627",o=217,t={"AOE"}},
+  {n="DarkBlueSuitCameraman",d="Dark Blue Suit Cameraman",r="Rare",p=300,i="rbxassetid://75887745755448",o=218,t={"Stun"}},
+  {n="UnstableSpeakerman",d="Unstable Speakerman",r="Rare",p=200,i="rbxassetid://127984350741030",o=219,t={"Splash"}},
+  {n="PieSpeakerman",d="Pie Speakerman",r="Rare",p=150,i="rbxassetid://120499788431198",o=220,t={"Splash"}},
+  {n="BladeSpeakerman",d="Blade Speakerman",r="Exclusive",p=200,i="rbxassetid://124257671367024",o=231,t={}},
+  {n="ScarfTVMan",d="Scarf TV Man",r="Rare",p=225,i="rbxassetid://125313545667035",o=232,t={"AOE"}},
+  {n="CameraHelicopter",d="Camera Helicopter",r="Epic",p=200,i="rbxassetid://16102074768",o=300,t={}},
+  {n="LargeCameraman",d="Large Cameraman",r="Epic",p=200,i="rbxassetid://16124837580",o=301,t={}},
+  {n="DarkCamerawoman",d="Surveillance Camerawoman",r="Epic",p=200,i="rbxassetid://15953180946",o=302,t={}},
+  {n="LargeTVMan",d="Large TV Man",r="Epic",p=400,i="rbxassetid://16124836282",o=303,t={}},
+  {n="MedicCameraman",d="Medic Cameraman",r="Epic",p=300,i="rbxassetid://16124835388",o=304,t={}},
+  {n="CameraAttackHelicopter",d="Camera Attack Helicopter",r="Epic",p=200,i="rbxassetid://16102074964",o=305,t={"Splash"}},
+  {n="PumpkinFarmer",d="Pumpkin Farmer",r="Epic",p=200,i="rbxassetid://16049130691",o=306,t={}},
+  {n="RocketCameraman",d="Rocket Cameraman",r="Epic",p=250,i="rbxassetid://16124834479",o=307,t={"Splash"}},
+  {n="TurkeyCameraman",d="Turkey Cameraman",r="Epic",p=250,i="rbxassetid://16124832838",o=308,t={}},
+  {n="ReindeerSpeakerman",d="Reindeer Speakerman",r="Epic",p=500,i="rbxassetid://16124834717",o=309,t={"AOE"}},
+  {n="BatSpeakerman",d="Bat Speakerman",r="Epic",p=100,i="rbxassetid://15953183247",o=310,t={}},
+  {n="EasterSpeakerman",d="Easter Speakerman",r="Epic",p=300,i="rbxassetid://16756612230",o=311,t={"AOE"}},
+  {n="MicrowaveMan",d="Microwave Man",r="Epic",p=300,i="rbxassetid://16972028566",o=312,t={"AOE"}},
+  {n="CuckooClockman",d="Cuckoo Clockman",r="Epic",p=300,i="rbxassetid://17448165520",o=313,t={}},
+  {n="BeachCameraman",d="Beach Cameraman",r="Epic",p=300,i="rbxassetid://18444854664",o=314,t={"Splash"}},
+  {n="IceCreamSpeakerman",d="Ice Cream Speakerman",r="Epic",p=150,i="rbxassetid://18965707294",o=315,t={}},
+  {n="FlamethrowerToiletUnit",d="Flamethrower Toilet",r="Epic",p=500,i="rbxassetid://72271267097406",o=316,t={"AOE"}},
+  {n="VolleyballSpeakerman",d="Volleyball Speakerman",r="Epic",p=500,i="rbxassetid://93791577682664",o=317,t={}},
+  {n="PineappleSpeakerman",d="Pineapple Speakerman",r="Epic",p=200,i="rbxassetid://128426151804384",o=318,t={"Splash"}},
+  {n="AlphaSpeakerman",d="Alpha Speakerman",r="Epic",p=500,i="rbxassetid://98577922336226",o=319,t={}},
+  {n="OrbitalCamera",d="Orbital Camera",r="Epic",p=200,i="rbxassetid://76165849023444",o=320,t={"Movable"}},
+  {n="PencilMech",d="Pencil Mech",r="Epic",p=400,i="rbxassetid://124792342172231",o=321,t={}},
+  {n="CalendarSpeakerman",d="Calendar Speakerman",r="Epic",p=100,i="rbxassetid://93812209331987",o=322,t={"Slowing"}},
+  {n="LargeDrillman",d="Large Drillman",r="Epic",p=350,i="rbxassetid://128448830872407",o=323,t={}},
+  {n="LayeredDrillman",d="Layered Drillman",r="Epic",p=400,i="rbxassetid://106623531462642",o=324,t={}},
+  {n="HeadlessSpeakerman",d="Headless Speakerman",r="Epic",p=450,i="rbxassetid://83591435326678",o=325,t={"Splash"}},
+  {n="CatToilet",d="Cat Toilet",r="Epic",p=300,i="rbxassetid://118053026985739",o=326,t={"Splash"}},
+  {n="GladiatorSpeakerman",d="Gladiator Speakerman",r="Epic",p=200,i="rbxassetid://113688773903442",o=327,t={}},
+  {n="TurkeyDrillman",d="Turkey Drillman",r="Epic",p=250,i="rbxassetid://106102368887900",o=328,t={}},
+  {n="MagicianSpeakerman",d="Magician Speakerman",r="Epic",p=800,i="rbxassetid://103039618243828",o=329,t={"Splash"}},
+  {n="CandyCaneCameraman",d="Candy Cane Cameraman",r="Epic",p=300,i="rbxassetid://114437136772804",o=330,t={}},
+  {n="EscortTVMan",d="Escort TV Man",r="Epic",p=250,i="rbxassetid://120071058061454",o=330,t={"AOE", "Booster", "AbsorbsStuns"}},
+  {n="ComputerSpeakerman",d="Computer Speakerman",r="Epic",p=400,i="rbxassetid://103955811322297",o=331,t={"AOE"}},
+  {n="BombClockman",d="Bomb Clockman",r="Epic",p=300,i="rbxassetid://94876337263035",o=332,t={"Slowing", "Splash"}},
+  {n="ChocolateCameraman",d="Chocolate Cameraman",r="Epic",p=600,i="rbxassetid://119269011087759",o=333,t={"Splash"}},
+  {n="RobberCameraman",d="Robber Cameraman",r="Epic",p=400,i="rbxassetid://106071396071796",o=334,t={}},
+  {n="ShamrockShieldSpeakerman",d="Shamrock Shield Speakerman",r="Epic",p=300,i="rbxassetid://116105041552841",o=335,t={}},
+  {n="DetectiveCameraman",d="Detective Cameraman",r="Epic",p=400,i="rbxassetid://74294318045449",o=337,t={"Splash", "Stun", "Convert"}},
+  {n="ChaoticCameraman",d="Chaotic Cameraman",r="Epic",p=300,i="rbxassetid://103966372148353",o=338,t={}},
+  {n="SpeakerHenchman",d="Speaker Henchman",r="Epic",p=300,i="rbxassetid://124594549894465",o=339,t={}},
+  {n="BunnyRiderSpeakerman",d="Bunny Rider Speakerman",r="Epic",p=300,i="rbxassetid://122862142458923",o=340,t={"Spawner"}},
+  {n="SushiSpeakerman",d="Sushi Speakerman",r="Epic",p=300,i="rbxassetid://134473396541404",o=341,t={"Splash", "Slowing"}},
+  {n="PilgrimCameraman",d="Pilgrim Cameraman",r="Epic",p=400,i="rbxassetid://79975836185030",o=342,t={"LineAoE"}},
+  {n="JollyCameraman",d="Jolly Cameraman",r="Epic",p=350,i="rbxassetid://130095204348364",o=343,t={}},
+  {n="HotCocoaSpeakerwoman",d="Hot Cocoa Speakerwoman",r="Epic",p=100,i="rbxassetid://72198552406308",o=344,t={"Farm"}},
+  {n="John",d="John",r="Epic",p=250,i="rbxassetid://82453064214341",o=345,t={"AOE"}},
+  {n="DarkSpeakerman",d="Dark Speakerman",r="Legendary",p=150,i="rbxassetid://16124839404",o=400,t={}},
+  {n="JetpackSpeakerman",d="Jetpack Speakerman",r="Legendary",p=250,i="rbxassetid://16685201646",o=401,t={}},
+  {n="NinjaCameraman",d="Ninja Cameraman",r="Legendary",p=200,i="rbxassetid://16124835090",o=402,t={}},
+  {n="LaserCameramanCar",d="Laser Cameraman Car",r="Legendary",p=300,i="rbxassetid://16124835997",o=403,t={}},
+  {n="MechCameraman",d="Mech Cameraman",r="Legendary",p=400,i="rbxassetid://15941618386",o=404,t={}},
+  {n="TitanSpeakerman",d="Titan Speakerman",r="Legendary",p=500,i="rbxassetid://16104026018",o=405,t={}},
+  {n="TitanTVMan",d="Titan TV Man",r="Legendary",p=1000,i="rbxassetid://16104025826",o=406,t={}},
+  {n="SecretAgent",d="Secret Agent",r="Legendary",p=1000,i="rbxassetid://16124833789",o=407,t={}},
+  {n="DancingSpeakerwoman",d="Dancing Speakerwoman",r="Legendary",p=300,i="rbxassetid://16124839696",o=408,t={}},
+  {n="SinisterCameraman",d="Sinister Cameraman",r="Legendary",p=400,i="rbxassetid://16102725140",o=409,t={}},
+  {n="LargeTurkeySpeakerman",d="Large Turkey Speakerman",r="Legendary",p=400,i="rbxassetid://16124836658",o=410,t={}},
+  {n="ElfCamerawoman",d="Elf Camerawoman",r="Legendary",p=100,i="rbxassetid://16124838938",o=411,t={}},
+  {n="FrostDJSpeakerman",d="Frost DJ Speakerman",r="Legendary",p=400,i="rbxassetid://16124838249",o=412,t={"AOE"}},
+  {n="LaserGunCameraman",d="Laser Gun Cameraman",r="Legendary",p=250,i="rbxassetid://16124835725",o=413,t={}},
+  {n="HunterCameraman",d="Hunter Cameraman",r="Legendary",p=200,i="rbxassetid://15941619583",o=414,t={}},
+  {n="DualBatSpeakerman",d="Dual Bat Speakerman",r="Legendary",p=200,i="rbxassetid://15859306306",o=415,t={}},
+  {n="MinigunCamerawoman",d="Minigun Camerawoman",r="Legendary",p=150,i="rbxassetid://16049131186",o=417,t={}},
+  {n="SpearSpeakerman",d="Spear Speakerman",r="Legendary",p=100,i="rbxassetid://16146099981",o=418,t={}},
+  {n="CupidCamerawoman",d="Cupid Camerawoman",r="Legendary",p=100,i="rbxassetid://16366827734",o=419,t={"Piercing"}},
+  {n="SpeakerLargeTVMan",d="Speaker Large TV Man",r="Legendary",p=500,i="rbxassetid://16439767562",o=420,t={"AOE"}},
+  {n="LeprechaunCameraman",d="Leprechaun Cameraman",r="Legendary",p=777,i="rbxassetid://16685159005",o=421,t={"Piercing", "Booster"}},
+  {n="LargeBunnyman",d="Large Bunnyman",r="Legendary",p=600,i="rbxassetid://16765054833",o=422,t={"AOE"}},
+  {n="DualBladeBunnyman",d="Dual Blade Bunnyman",r="Legendary",p=300,i="rbxassetid://16756597252",o=423,t={"AOE"}},
+  {n="MewingTVMan",d="Mewing TV Man",r="Legendary",p=500,i="rbxassetid://16972029143",o=424,t={"AOE", "Stun"}},
+  {n="AlarmClockman",d="Alarm Clockman",r="Legendary",p=400,i="rbxassetid://17448163860",o=425,t={"AOE"}},
+  {n="ClockSpider",d="Clock Spider",r="Legendary",p=700,i="rbxassetid://17513463046",o=426,t={"Movable", "AOE"}},
+  {n="ClassicCameraman",d="Classic Cameraman",r="Legendary",p=600,i="rbxassetid://17581005273",o=427,t={"Splash"}},
+  {n="SurferTVMan",d="Surfer TV Man",r="Legendary",p=700,i="rbxassetid://18444853819",o=428,t={"Movable"}},
+  {n="SandWizardCameraman",d="Sand Wizard Cameraman",r="Legendary",p=1200,i="rbxassetid://18621273793",o=429,t={"Movable"}},
+  {n="CoconutCameraman",d="Coconut Cameraman",r="Legendary",p=800,i="rbxassetid://18966122888",o=430,t={"Splash"}},
+  {n="AirplaneToiletUnit",d="Airplane Toilet",r="Legendary",p=1000,i="rbxassetid://128518983787228",o=431,t={"Movable", "AOE"}},
+  {n="RocketLauncherToiletUnit",d="Rocket Launcher Toilet",r="Legendary",p=1000,i="rbxassetid://73819158915326",o=432,t={"Movable", "Splash"}},
+  {n="LifeguardSpeakerman",d="Lifeguard Speakerman",r="Legendary",p=800,i="rbxassetid://93271478886724",o=433,t={"Splash", "Slowing"}},
+  {n="SeagullCameraman",d="Seagull Cameraman",r="Legendary",p=700,i="rbxassetid://135336743144878",o=434,t={"Spawner"}},
+  {n="DJToilet",d="DJ Toilet",r="Legendary",p=500,i="rbxassetid://132320897578042",o=435,t={"AOE"}},
+  {n="InfluencerCameraman",d="Influencer Cameraman",r="Legendary",p=100,i="rbxassetid://116272337716260",o=435,t={"Farm"}},
+  {n="CameramanCar",d="Cameraman Car",r="Legendary",p=500,i="rbxassetid://128948319771708",o=436,t={"Movable"}},
+  {n="PencilHelicopter",d="Pencil Helicopter",r="Legendary",p=250,i="rbxassetid://73838597718231",o=437,t={"Spawner"}},
+  {n="StopwatchCameraman",d="Stopwatch Cameraman",r="Legendary",p=200,i="rbxassetid://71927789515069",o=438,t={"Slowing"}},
+  {n="HourglassSpeakerman",d="Hourglass Speakerman",r="Legendary",p=100,i="rbxassetid://100798203026808",o=439,t={}},
+  {n="DarkDrillman",d="Dark Drillman",r="Legendary",p=750,i="rbxassetid://113737384111579",o=440,t={"Piercing"}},
+  {n="DrillHelicopter",d="Drill Helicopter",r="Legendary",p=400,i="rbxassetid://132803876460496",o=441,t={"Spawner"}},
+  {n="CorporalDrillman",d="Corporal Drillman",r="Legendary",p=400,i="rbxassetid://118905049708209",o=442,t={"Booster"}},
+  {n="EvilTvMan",d="Evil TV Man",r="Legendary",p=400,i="rbxassetid://136346558628017",o=443,t={"AOE"}},
+  {n="SkeletonCameraman",d="Skeleton Cameraman",r="Legendary",p=200,i="rbxassetid://79244551524780",o=444,t={}},
+  {n="UpgradedMafiaToilet",d="Upgraded Mafia Toilet",r="Legendary",p=300,i="rbxassetid://131111137225866",o=445,t={"Splash"}},
+  {n="ChariotCameraman",d="Chariot Cameraman",r="Legendary",p=250,i="rbxassetid://99029162238376",o=446,t={"Movable", "Splash"}},
+  {n="TurkeyClockman",d="Turkey Clockman",r="Legendary",p=400,i="rbxassetid://110792249281321",o=447,t={"Splash"}},
+  {n="MysticalCamerawoman",d="Mystical Camerawoman",r="Legendary",p=600,i="rbxassetid://129536877498764",o=448,t={"AOE"}},
+  {n="PresentSpeakerman",d="Present Speakerman",r="Legendary",p=300,i="rbxassetid://75347670972474",o=449,t={"Spawner"}},
+  {n="ToyClockman",d="Toy Clockman",r="Legendary",p=600,i="rbxassetid://98372824843216",o=450,t={}},
+  {n="FutureCameraman",d="Future Cameraman",r="Legendary",p=300,i="rbxassetid://131572473738993",o=451,t={}},
+  {n="RobotCameraman",d="Robot Cameraman",r="Legendary",p=300,i="rbxassetid://100747222570310",o=452,t={"AOE"}},
+  {n="TeddyBearSpeakerman",d="Teddy Bear Speakerman",r="Legendary",p=300,i="rbxassetid://90814547891535",o=454,t={}},
+  {n="SpeedySpeakerman",d="Speedy Speakerman",r="Legendary",p=300,i="rbxassetid://104899960989624",o=455,t={"Slowing"}},
+  {n="BurgalarTVMan",d="Burgalar TV Man",r="Legendary",p=400,i="rbxassetid://88310328815941",o=456,t={"AOE"}},
+  {n="PotOGoldCameraman",d="Pot O\\' Gold Cameraman",r="Legendary",p=400,i="rbxassetid://124464591283848",o=457,t={}},
+  {n="SamuraiTVMan",d="Samurai TV Man",r="Legendary",p=500,i="rbxassetid://133022104058574",o=458,t={"AOE", "Piercing"}},
+  {n="LuckyCameraman",d="Lucky Cameraman",r="Legendary",p=400,i="rbxassetid://118350075150975",o=460,t={"Splash", "Stun", "AOE", "Convert"}},
+  {n="SpeakerVan",d="Speaker Van",r="Legendary",p=600,i="rbxassetid://102756342072238",o=460,t={"Spawner"}},
+  {n="CameraHenchman",d="Camera Henchman",r="Legendary",p=300,i="rbxassetid://79972073393400",o=461,t={}},
+  {n="CarrotCameraman",d="Carrot Cameraman",r="Legendary",p=300,i="rbxassetid://117457486187937",o=462,t={}},
+  {n="SpeakerShip",d="Speaker Ship",r="Legendary",p=1000,i="rbxassetid://127808482951952",o=463,t={}},
+  {n="SandshieldSoldier",d="Sandshield Soldier",r="Legendary",p=750,i="rbxassetid://73775585792965",o=464,t={"Knockback"}},
+  {n="UpgradedToiletScientist",d="Upgraded Toilet Scientist",r="Legendary",p=900,i="rbxassetid://104051357275469",o=465,t={}},
+  {n="TranslatorCameraman",d="Translator Cameraman",r="Legendary",p=500,i="rbxassetid://130485605276720",o=466,t={"Booster"}},
+  {n="ScarecrowCameraman",d="Scarecrow Cameraman",r="Legendary",p=500,i="rbxassetid://116131417946365",o=467,t={"Slowing", "AOE"}},
+  {n="SledgehammerSpeakerman",d="Sledgehammer Speakerman",r="Exclusive",p=400,i="rbxassetid://124306496151954",o=468,t={"Splash"}},
+  {n="DarkTVMan",d="Dark TV Man",r="Legendary",p=450,i="rbxassetid://97212751752399",o=469,t={"AOE"}},
+  {n="BuzzsawSkibidiMutant",d="Buzzsaw Skibidi Mutant",r="Legendary",p=450,i="rbxassetid://84118100171968",o=471,t={"AOE"}},
+  {n="QTX6700Speakerman",d="QTX 6700 Speakerman",r="Legendary",p=400,i="rbxassetid://130794982460847",o=472,t={"AOE"}},
+  {n="StockingSpeakerman",d="Stocking Speakerman",r="Legendary",p=450,i="rbxassetid://137476939225810",o=473,t={"Splash"}},
+  {n="ChristmasLightsSpeakerman",d="Christmas Lights Speakerman",r="Legendary",p=450,i="rbxassetid://120933330283447",o=474,t={"AOE"}},
+  {n="FestiveSpeakerman",d="Festive Speakerman",r="Legendary",p=450,i="rbxassetid://132044381063956",o=475,t={"AOE"}},
+  {n="Henry",d="Henry",r="Legendary",p=400,i="rbxassetid://134750662253620",o=476,t={"AOE"}},
+  {n="GlitchCameraman",d="Glitch Cameraman",r="Mythic",p=500,i="rbxassetid://15941619955",o=500,t={}},
+  {n="UpgradedTitanSpeakerman",d="Upgraded Titan Speakerman",r="Mythic",p=1000,i="rbxassetid://16111270962",o=501,t={"AOE"}},
+  {n="UpgradedTitanCameraman",d="Upgraded Titan Cameraman",r="Mythic",p=1500,i="rbxassetid://15953180081",o=502,t={"AOE"}},
+  {n="TitanCinemaman",d="Titan Cinemaman",r="Mythic",p=2000,i="rbxassetid://16111259723",o=503,t={}},
+  {n="CorruptedCameraman",d="Corrupted Cameraman",r="Mythic",p=600,i="rbxassetid://16104026781",o=504,t={}},
+  {n="ChefTVMan",d="Chef TV Man",r="Mythic",p=350,i="rbxassetid://16124840027",o=505,t={"Splash", "Slowing"}},
+  {n="SantaTVMan",d="Santa TV Man",r="Mythic",p=200,i="rbxassetid://16049130283",o=506,t={"Farm"}},
+  {n="SandIsles_Sandcastle",d="Titan Sand Man\\'s Hideout",r="Mythic",p=200,i="rbxassetid://14552714604",o=506,t={}},
+  {n="SinisterTitanTVMan",d="Sinister Titan TV Man",r="Mythic",p=1500,i="rbxassetid://16112184481",o=507,t={"AOE", "Splash", "Slowing"}},
+  {n="LargeFireworkCameraman",d="Large Firework Cameraman",r="Mythic",p=400,i="rbxassetid://15953181960",o=508,t={"Splash"}},
+  {n="LargeLaserCameraman",d="Large Laser Cameraman",r="Mythic",p=450,i="rbxassetid://15859305665",o=509,t={}},
+  {n="ShotgunCameraman",d="Shotgun Cameraman",r="Mythic",p=150,i="rbxassetid://16070422867",o=511,t={}},
+  {n="KatanaSpeakerwoman",d="Katana Speakerwoman",r="Mythic",p=100,i="rbxassetid://16070423172",o=512,t={}},
+  {n="HealerTVWoman",d="Healer TV Woman",r="Mythic",p=1200,i="rbxassetid://16366827448",o=513,t={"Splash"}},
+  {n="RedLaserCameraman",d="Red Laser Cameraman",r="Mythic",p=550,i="rbxassetid://16583577048",o=514,t={}},
+  {n="TitanCloverMan",d="Titan Clover Man",r="Mythic",p=1777,i="rbxassetid://16685154287",o=515,t={"AOE", "Barrier"}},
+  {n="EggLauncherCameraman",d="Egg Launcher Cameraman",r="Mythic",p=600,i="rbxassetid://16765400640",o=516,t={}},
+  {n="TitanBunnyCameraman",d="Titan Bunny Cameraman",r="Mythic",p=600,i="rbxassetid://16766107152",o=517,t={"AOE", "Piercing"}},
+  {n="UpgradedMechCameraman",d="Upgraded Mech Cameraman",r="Mythic",p=600,i="rbxassetid://16907519694",o=518,t={}},
+  {n="TitanSigmaMan",d="Titan Sigma Man",r="Mythic",p=1000,i="rbxassetid://16972027467",o=519,t={"Slowing", "AOE"}},
+  {n="MaceCamerawoman",d="Mace Camerawoman",r="Mythic",p=250,i="rbxassetid://17317793149",o=520,t={}},
+  {n="GuardianClockman",d="Guardian Clockman",r="Mythic",p=1200,i="rbxassetid://17448162959",o=521,t={"Piercing"}},
+  {n="LargeClockman",d="Large Clockman",r="Mythic",p=500,i="rbxassetid://17448165125",o=522,t={}},
+  {n="KnifeUpgradedTitanSpeakerman",d="Knife Upgraded Titan Speakerman",r="Mythic",p=1500,i="rbxassetid://17513462592",o=523,t={"AOE"}},
+  {n="ScientistClockman",d="Scientist Clockman",r="Mythic",p=450,i="rbxassetid://17666148829",o=524,t={"Barrier", "Farm"}},
+  {n="ShadowTVMan",d="Shadow TV Man",r="Mythic",p=1200,i="rbxassetid://17732244592",o=524,t={"AOE"}},
+  {n="FutureLargeClockman",d="Future Large Clockman",r="Mythic",p=1500,i="rbxassetid://17780953507",o=525,t={"Slowing", "Convert"}},
+  {n="MilitaryMutantToiletGirl",d="Military Mutant Toilet Girl",r="Mythic",p=900,i="rbxassetid://18220229580",o=526,t={}},
+  {n="ArachnidMilitantToilet",d="Arachnid Militant Toilet",r="Mythic",p=500,i="rbxassetid://18220230082",o=527,t={}},
+  {n="TitanSandMan",d="Titan Sand Man",r="Mythic",p=600,i="rbxassetid://18444853452",o=528,t={"Barrier"}},
+  {n="AstroGunCameraman",d="Astro Gun Cameraman",r="Mythic",p=500,i="rbxassetid://18444855029",o=529,t={}},
+  {n="TitanBoomboxMan",d="Titan Boombox Man",r="Mythic",p=2200,i="rbxassetid://18965707524",o=531,t={"AOE"}},
+  {n="MutantToiletUnit",d="Mutant Toilet",r="Mythic",p=500,i="rbxassetid://106255119275655",o=532,t={"Movable"}},
+  {n="StriderToiletUnit",d="Strider Toilet",r="Mythic",p=400,i="rbxassetid://140410913366716",o=533,t={"Splash"}},
+  {n="SolarFlareTVMan",d="Solar Flare TV Man",r="Mythic",p=5000,i="rbxassetid://80252743595711",o=534,t={"Splash", "AOE"}},
+  {n="TorchTVMan",d="Torch TV Man",r="Mythic",p=2000,i="rbxassetid://117688052744462",o=535,t={"Splash"}},
+  {n="BuffMutantToilet",d="Buff Mutant Toilet",r="Mythic",p=600,i="rbxassetid://86139031627838",o=536,t={"Movable"}},
+  {n="SmoothToilet",d="Smooth Toilet",r="Mythic",p=4000,i="rbxassetid://109397637483774",o=537,t={"AOE"}},
+  {n="TitanMogman",d="Titan Mogman",r="Mythic",p=3500,i="rbxassetid://137487388597194",o=538,t={"Booster"}},
+  {n="UpgradedCamerawoman",d="Upgraded Camerawoman",r="Mythic",p=600,i="rbxassetid://78539668968461",o=539,t={}},
+  {n="SniperCameraman",d="Sniper Cameraman",r="Mythic",p=1000,i="rbxassetid://70734205401580",o=540,t={}},
+  {n="HammerPencilman",d="Hammer Pencilman",r="Mythic",p=750,i="rbxassetid://94117076620030",o=541,t={"Piercing"}},
+  {n="CreatorPencilman",d="Creator Pencilman",r="Mythic",p=200,i="rbxassetid://75504880352696",o=542,t={"Spawner"}},
+  {n="StarfallTVMan",d="Starfall TV Man",r="Mythic",p=1000,i="rbxassetid://105440550120252",o=543,t={}},
+  {n="ScientistDrillman",d="Scientist Drillman",r="Mythic",p=200,i="rbxassetid://117842456786582",o=544,t={"Farm"}},
+  {n="ArmoredDrillman",d="Armored Drillman",r="Mythic",p=2000,i="rbxassetid://95300861072600",o=545,t={}},
+  {n="AssassinDrillman",d="Assassin Drillman",r="Mythic",p=800,i="rbxassetid://73984377563179",o=546,t={}},
+  {n="CheeseDrillman",d="Cheese Drillman",r="Mythic",p=2000,i="rbxassetid://76826452808452",o=547,t={}},
+  {n="VampireCameraman",d="Vampire Cameraman",r="Mythic",p=600,i="rbxassetid://72515994240929",o=548,t={"Slowing", "Convert"}},
+  {n="TitanHeartMan",d="Titan Heart Man",r="Mythic",p=900,i="rbxassetid://127609532166388",o=549,t={"AOE"}},
+  {n="GrimReaperman",d="Grim Reaperman",r="Mythic",p=400,i="rbxassetid://129588720663308",o=550,t={"AOE"}},
+  {n="BaldToilet",d="Bald Toilet",r="Mythic",p=400,i="rbxassetid://80320163073994",o=551,t={"AOE"}},
+  {n="BarbarianLargeTVMan",d="Barbarian Large TV Man",r="Mythic",p=600,i="rbxassetid://139770789426361",o=552,t={"AOE"}},
+  {n="TurkeyHerderSpeakerman",d="Turkey Herder Speakerman",r="Mythic",p=200,i="rbxassetid://86860847902113",o=553,t={"Spawner"}},
+  {n="MageCameraman",d="Mage Cameraman",r="Mythic",p=1000,i="rbxassetid://121196041265999",o=554,t={"Splash", "Slowing", "Convert"}},
+  {n="TitanSnowman",d="Titan Snowman",r="Mythic",p=600,i="rbxassetid://111959731137668",o=555,t={"Stun"}},
+  {n="FrozenSpeakerman",d="Frozen Speakerman",r="Mythic",p=300,i="rbxassetid://128769418972598",o=556,t={"Slowing", "Splash"}},
+  {n="KneeSurgeryClockman",d="Knee Surgery Clockman",r="Mythic",p=1000,i="rbxassetid://76819952906180",o=557,t={}},
+  {n="TitanMotherboard",d="Titan Motherboard",r="Mythic",p=450,i="rbxassetid://102800984841835",o=558,t={"AOE", "Farm", "Slowing"}},
+  {n="ElectricTVMan",d="Electric TV Man",r="Mythic",p=500,i="rbxassetid://115148722665722",o=559,t={"Static", "AOE", "Stun"}},
+  {n="ClockClockman",d="Clock Clockman",r="Mythic",p=500,i="rbxassetid://70999246626216",o=560,t={"Slowing"}},
+  {n="HeartbrokenTVMan",d="Heartbroken TV Man",r="Mythic",p=400,i="rbxassetid://131961313504713",o=561,t={"AOE"}},
+  {n="SwordClockman",d="Sword Clockman",r="Mythic",p=300,i="rbxassetid://106049224199231",o=562,t={"Slowing"}},
+  {n="TracksuitCameraman",d="Tracksuit Cameraman",r="Mythic",p=1400,i="rbxassetid://134604747810714",o=562,t={"Slowing", "Convert"}},
+  {n="ZombieToilet",d="Zombie Toilet",r="Mythic",p=1400,i="rbxassetid://132039417325466",o=563,t={"Slowing", "AOE"}},
+  {n="MobBossToilet",d="Mob Boss Toilet",r="Mythic",p=700,i="rbxassetid://108510063387546",o=564,t={"Splash"}},
+  {n="TitanRainbowClockman",d="Titan Rainbow Clockman",r="Mythic",p=300,i="rbxassetid://116994014225530",o=565,t={"Splash"}},
+  {n="RamenChefTVMan",d="Ramen Chef TV Man",r="Mythic",p=200,i="rbxassetid://119423648463527",o=566,t={"Booster"}},
+  {n="CameraDropship",d="Camera Dropship",r="Mythic",p=700,i="rbxassetid://120590007319745",o=567,t={"Spawner"}},
+  {n="GlitchedTVMan",d="Glitched TV Man",r="Mythic",p=400,i="rbxassetid://92933141837336",o=568,t={"AOE", "Convert"}},
+  {n="TVHenchman",d="TV Henchman",r="Mythic",p=300,i="rbxassetid://133436352010903",o=569,t={"AOE"}},
+  {n="CarrotFarmerBunnyman",d="Carrot Farmer Bunnyman",r="Mythic",p=200,i="rbxassetid://140153875014488",o=570,t={"Farm"}},
+  {n="ShellSpeakerman",d="Shell Speakerman",r="Mythic",p=1000,i="rbxassetid://128308135551322",o=571,t={"Barrier", "Spawner"}},
+  {n="HeadlessTVMan",d="Headless TV Man",r="Mythic",p=850,i="rbxassetid://74136577344734",o=572,t={"Slowing"}},
+  {n="TimewornClockWatcher",d="Timeworn Clock Watcher",r="Mythic",p=800,i="rbxassetid://82614255521363",o=573,t={"Movable", "AOE"}},
+  {n="FrostedClockGearling",d="Frosted Clock Gearling",r="Mythic",p=1000,i="rbxassetid://119069593371507",o=574,t={"Slowing"}},
+  {n="IrradiatedCameraman",d="Irradiated Cameraman",r="Mythic",p=800,i="rbxassetid://83887388839784",o=575,t={"Toxic"}},
+  {n="HazmatOperator",d="Hazmat Operator",r="Mythic",p=850,i="rbxassetid://127185209307697",o=576,t={"Toxic"}},
+  {n="BladestormBrute",d="Bladestorm Brute",r="Mythic",p=500,i="rbxassetid://95109943391287",o=577,t={"AOE"}},
+  {n="MafiaMutant",d="Mafia Mutant",r="Mythic",p=1100,i="rbxassetid://107928332183156",o=578,t={}},
+  {n="SwatToilet",d="Swat Toilet",r="Mythic",p=800,i="rbxassetid://85986003482612",o=580,t={}},
+  {n="AmericanSpeakerman",d="American Speakerman",r="Mythic",p=650,i="rbxassetid://133286200511347",o=581,t={"Piercing"}},
+  {n="FuturisticJuggernaut",d="Futuristic Juggernaut",r="Mythic",p=700,i="rbxassetid://70509334717466",o=582,t={"Splash"}},
+  {n="PlumberCameraman",d="Plumber Cameraman",r="Mythic",p=600,i="rbxassetid://79078507153008",o=583,t={}},
+  {n="BubbleBlasterTVMan",d="Bubble Blaster TV Man",r="Mythic",p=500,i="rbxassetid://96862411586071",o=584,t={"Splash"}},
+  {n="Z1MPCameraman",d="Z1MP Cameraman",r="Mythic",p=1050,i="rbxassetid://120468361486484",o=585,t={"Splash"}},
+  {n="HeadlessCamerawoman",d="Headless Camerawoman",r="Mythic",p=900,i="rbxassetid://87058559687670",o=586,t={"Splash", "Slowing"}},
+  {n="CloneTitanSpeakerman",d="Clone Titan Speakerman",r="Mythic",p=1000,i="rbxassetid://80887644459289",o=587,t={"Splash"}},
+  {n="CameraCornucopia",d="Camera Cornucopia",r="Mythic",p=800,i="rbxassetid://139976941115815",o=588,t={"Spawner", "Barrier"}},
+  {n="LaserPlungerwoman",d="Laser Plungerwoman",r="Mythic",p=750,i="rbxassetid://80003875318051",o=589,t={"Splash"}},
+  {n="ProcessorCameraman",d="Processor Cameraman",r="Mythic",p=750,i="rbxassetid://113814750723958",o=592,t={"AOE"}},
+  {n="ChristmasTreeMan",d="Tree Large Cameraman",r="Mythic",p=700,i="rbxassetid://73523881893635",o=593,t={}},
+  {n="WreathCamerawoman",d="Wreath Camerawoman",r="Mythic",p=700,i="rbxassetid://84039062362895",o=594,t={"LineAoE"}},
+  {n="SnowboardCameraman",d="Snowboard Cameraman",r="Mythic",p=700,i="rbxassetid://95883590860680",o=595,t={"AOE", "Slowing"}},
+  {n="CoalCameraman",d="Coal Cameraman",r="Mythic",p=700,i="rbxassetid://139962855947762",o=596,t={}},
+  {n="WinterSniperCameraman",d="Winter Sniper Cameraman",r="Mythic",p=300,i="rbxassetid://79689358476228",o=597,t={"LineAoE"}},
+  {n="Terrance",d="Terrance",r="Mythic",p=650,i="rbxassetid://72715122312221",o=598,t={"AOE"}},
+  {n="UpgradedTitanCinemaman",d="Upgraded Titan Cinemaman",r="Godly",p=3000,i="rbxassetid://16111271244",o=600,t={"AOE"}},
+  {n="TitanPresentMan",d="Titan Present Man",r="Godly",p=1000,i="rbxassetid://16112184181",o=601,t={"AOE", "Splash"}},
+  {n="MechBunnyTitan",d="Mech Bunny Titan",r="Godly",p=2500,i="rbxassetid://16765656917",o=602,t={"AOE", "Piercing"}},
+  {n="ChiefClockman",d="Chief Clockman",r="Godly",p=1500,i="rbxassetid://17448163699",o=603,t={"Spawner", "Booster"}},
+  {n="GoldenFutureLargeClockman",d="Golden Future Large Clockman",r="Godly",p=2500,i="rbxassetid://17780953008",o=604,t={"Slowing", "Convert"}},
+  {n="TitanFireworkMan",d="Titan Firework Man",r="Godly",p=2500,i="rbxassetid://18319243908",o=605,t={"Splash"}},
+  {n="AquatitanSpeakerman",d="Aquatitan Speakerman",r="Godly",p=4000,i="rbxassetid://18668616385",o=606,t={"AOE"}},
+  {n="BossToiletUnit",d="Boss Toilet",r="Godly",p=1000,i="rbxassetid://133393737073638",o=607,t={}},
+  {n="VolcanicTitan",d="Volcanic Titan",r="Godly",p=3000,i="rbxassetid://132338954187320",o=608,t={"Barrier"}},
+  {n="AxeUpgradedTitanSpeakerman",d="Axe Upgraded Titan Speakerman",r="Godly",p=1000,i="rbxassetid://117648565917714",o=609,t={"Piercing"}},
+  {n="TitanPencilWoman",d="Titan Pencil Woman",r="Godly",p=1000,i="rbxassetid://115281991790794",o=610,t={}},
+  {n="EternalClockTitan",d="Eternal Clock Titan",r="Godly",p=700,i="rbxassetid://126711582235514",o=611,t={}},
+  {n="ChiefDrillman",d="Chief Drillman",r="Godly",p=1500,i="rbxassetid://137611873901675",o=612,t={"Spawner"}},
+  {n="SergeantDrillman",d="Sergeant Drillman",r="Godly",p=200,i="rbxassetid://127836261356667",o=613,t={"Booster"}},
+  {n="KingDrillman",d="King Drillman",r="Godly",p=200,i="rbxassetid://91620940622867",o=614,t={"Booster", "Stun"}},
+  {n="WitchCamerawoman",d="Witch Camerawoman",r="Godly",p=5000,i="rbxassetid://101703127556376",o=615,t={"Splash", "Slowing", "Debuff"}},
+  {n="TitanDoomspeaker",d="Titan Doomspeaker",r="Godly",p=1000,i="rbxassetid://75583081108259",o=616,t={"Assassin", "Piercing"}},
+  {n="UpgradedStriderToilet",d="Upgraded Strider Toilet",r="Godly",p=700,i="rbxassetid://103995259807537",o=617,t={"Splash"}},
+  {n="TitanCenturionSpeakerman",d="Titan Centurion Speakerman",r="Godly",p=400,i="rbxassetid://113878017822567",o=618,t={"Stun", "Piercing"}},
+  {n="TitanTurkeyMan",d="Titan Turkey Man",r="Godly",p=400,i="rbxassetid://134044211042757",o=619,t={"AOE", "Splash", "Spawner"}},
+  {n="TitanDiceMan",d="Titan Dice Man",r="Godly",p=800,i="rbxassetid://71906467533080",o=620,t={"Splash", "AOE"}},
+  {n="SkibidiClaus",d="Skibidi Claus",r="Godly",p=1000,i="rbxassetid://80917304333417",o=621,t={"Slowing", "Barrier"}},
+  {n="GingerbreadHouse",d="Gingerbread House",r="Godly",p=200,i="rbxassetid://137316847978931",o=622,t={"Farm"}},
+  {n="ChillClockGuy",d="Chill Clock Guy",r="Godly",p=2700,i="rbxassetid://89012561290653",o=623,t={"Slowing", "Convert"}},
+  {n="MysticalTitan",d="Mystical Titan",r="Godly",p=400,i="rbxassetid://125669219525841",o=624,t={"Splash", "Spawner"}},
+  {n="CameraMothership",d="Camera Mothership",r="Godly",p=400,i="rbxassetid://131840725244981",o=625,t={"Spawner"}},
+  {n="RainbowFutureLargeClockman",d="Rainbow Future Large Clockman",r="Godly",p=2700,i="rbxassetid://102372335285634",o=626,t={"Slowing", "Convert"}},
+  {n="FallenClockman",d="Fallen Clockman",r="Godly",p=2500,i="rbxassetid://137830209642261",o=627,t={"Piercing", "Debuff"}},
+  {n="LoveBladeCameraman",d="Love Blade Cameraman",r="Godly",p=600,i="rbxassetid://138621713308954",o=628,t={"AOE", "Slowing", "Piercing", "Convert"}},
+  {n="TitanFastArmoredCameraman",d="Titan Fast Armored Cameraman",r="Godly",p=700,i="rbxassetid://71572649691515",o=629,t={"Splash", "Spawner"}},
+  {n="CopCameraman",d="Cop Cameraman",r="Godly",p=2500,i="rbxassetid://78323577843993",o=630,t={"Piercing", "Slowing"}},
+  {n="TitanLuckbringerDrillman",d="Titan Luckbringer Drillman",r="Godly",p=400,i="rbxassetid://96060955735669",o=632,t={"Piercing", "Assassin"}},
+  {n="TitanSwatCameraman",d="Titan Swat Cameraman",r="Godly",p=1500,i="rbxassetid://134647261124330",o=632,t={"Spawner", "Booster"}},
+  {n="EmperorCameraman",d="Emperor Cameraman",r="Godly",p=250,i="rbxassetid://139064007807014",o=633,t={"Spawner"}},
+  {n="POVCameraman",d="POV Cameraman",r="Godly",p=1000,i="rbxassetid://132343157497166",o=634,t={"Splash"}},
+  {n="TitanParadoxDrillman",d="Titan Paradox Drillman",r="Godly",p=300,i="rbxassetid://72415338608545",o=635,t={"Stun", "Piercing", "Splash"}},
+  {n="TitanBasketman",d="Titan Basketman",r="Godly",p=1500,i="rbxassetid://133562126003460",o=637,t={"Piercing", "Slowing", "Splash"}},
+  {n="CrossSpeakerwoman",d="Cross Speakerwoman",r="Godly",p=1100,i="rbxassetid://87763686477406",o=638,t={"Piercing"}},
+  {n="TitanShiverguardClockman",d="Titan Shiverguard Clockman",r="Godly",p=1250,i="rbxassetid://85201079062638",o=639,t={"AOE", "Barrier"}},
+  {n="WastelandEnforcer",d="Wasteland Enforcer",r="Godly",p=1250,i="rbxassetid://74141993515977",o=640,t={"Movable", "AOE", "Toxic"}},
+  {n="OracleSpeakerman",d="Oracle Speakerman",r="Godly",p=1350,i="rbxassetid://131331661401654",o=641,t={"Piercing"}},
+  {n="TitanCH4DCameraman",d="Titan CH4D Cameraman",r="Godly",p=1250,i="rbxassetid://115480358531149",o=642,t={"Slowing"}},
+  {n="TitanFreedomSpeakerman",d="Titan Freedom Speakerman",r="Godly",p=1000,i="rbxassetid://136211971495211",o=643,t={"Splash"}},
+  {n="TitanReaperSpeakerman",d="Titan Reaper Speakerman",r="Godly",p=1250,i="rbxassetid://76780934166807",o=644,t={"Piercing"}},
+  {n="FuturisticTitanTVMan",d="Futuristic Titan TV Man",r="Godly",p=900,i="rbxassetid://109639319334220",o=645,t={"Splash"}},
+  {n="FuturisticScientist",d="Futuristic Scientist",r="Godly",p=1000,i="rbxassetid://85402906802379",o=646,t={"Splash"}},
+  {n="LowFlowTVMan",d="Low Flow TV Man",r="Godly",p=1300,i="rbxassetid://98384599901570",o=647,t={"Piercing"}},
+  {n="TitanGrillTVMan",d="Titan Grill TV Man",r="Godly",p=1000,i="rbxassetid://89641391708897",o=648,t={}},
+  {n="MafiaBossCameraman",d="Mafia Boss Cameraman",r="Godly",p=1000,i="rbxassetid://107283821204914",o=649,t={"Spawner", "Booster"}},
+  {n="ChickenstormDrillman",d="Chickenstorm Drillman",r="Godly",p=1200,i="rbxassetid://92160320033538",o=650,t={"Splash", "Spawner", "AOE"}},
+  {n="TitanCameraStrider",d="Titan Camera Strider",r="Godly",p=1500,i="rbxassetid://134265220582682",o=651,t={"Splash"}},
+  {n="CloneTitanCameraman",d="Clone Titan Cameraman",r="Godly",p=1300,i="rbxassetid://114028492526298",o=652,t={}},
+  {n="CameraTurkey",d="Camera Turkey",r="Godly",p=1000,i="rbxassetid://130681926599837",o=653,t={}},
+  {n="TitanSpeakerStrider",d="Titan Speaker Strider",r="Exclusive",p=1250,i="rbxassetid://75638947809041",o=654,t={"Splash", "AOE"}},
+  {n="Larry",d="Larry",r="Godly",p=1250,i="rbxassetid://101280530457422",o=655,t={"Splash", "Convert"}},
+  {n="RAMTVMan",d="RAM TV Man",r="Godly",p=1200,i="rbxassetid://92582112901857",o=660,t={"AOE"}},
+  {n="SnowglobeTVMan",d="Snowglobe TV Man",r="Godly",p=1100,i="rbxassetid://78664916963003",o=661,t={"AOE", "Slowing"}},
+  {n="NutcrackerCameraman",d="Nutcracker Cameraman",r="Godly",p=1200,i="rbxassetid://121564950444204",o=662,t={}},
+  {n="KrampusCameraman",d="Krampus Cameraman",r="Godly",p=1250,i="rbxassetid://87601168301254",o=663,t={"AOE"}},
+  {n="IceEmperorTitanCameraman",d="Ice Emperor Titan Cameraman",r="Godly",p=1500,i="rbxassetid://101889420304287",o=664,t={"AOE", "Slowing"}},
+  {n="Bartholomew",d="Bartholomew",r="Godly",p=1200,i="rbxassetid://109734409804014",o=665,t={"AOE"}},
+  {n="TVWoman",d="TV Woman",r="Exclusive",p=300,i="rbxassetid://16070422579",o=700,t={"AOE", "Slowing"}},
+  {n="JetpackCameraman",d="Jetpack Cameraman",r="Exclusive",p=300,i="rbxassetid://16685146529",o=701,t={}},
+  {n="ScientistCameraman",d="Scientist Cameraman",r="Exclusive",p=100,i="rbxassetid://16685145735",o=702,t={}},
+  {n="LargeScientistCameraman",d="Large Scientist Cameraman",r="Exclusive",p=300,i="rbxassetid://16124837276",o=703,t={}},
+  {n="EngineerCameraman",d="Engineer Cameraman",r="Exclusive",p=200,i="rbxassetid://18562812386",o=704,t={"Spawner"}},
+  {n="TitanCameraman",d="Titan Cameraman",r="Exclusive",p=750,i="rbxassetid://16104026151",o=705,t={}},
+  {n="CameraDrone",d="Camera Repair Drone",r="Exclusive",p=300,i="rbxassetid://15953182880",o=706,t={}},
+  {n="SpeakerSpider",d="Speaker Spider",r="Exclusive",p=200,i="rbxassetid://15941744666",o=707,t={}},
+  {n="CameraSpider",d="Camera Spider",r="Exclusive",p=300,i="rbxassetid://15941620702",o=708,t={}},
+  {n="SpiderTV",d="Spider TV",r="Exclusive",p=400,i="rbxassetid://15941744448",o=709,t={}},
+  {n="ScientistTVMan",d="Scientist TV Man",r="Exclusive",p=200,i="rbxassetid://16124834108",o=710,t={}},
+  {n="ShieldCameraman",d="Shield Cameraman",r="Exclusive",p=250,i="rbxassetid://16124833510",o=711,t={}},
+  {n="GreenLaserCameraman",d="Green Laser Cameraman",r="Exclusive",p=150,i="rbxassetid://16124837900",o=712,t={"Slowing"}},
+  {n="MaceCameraman",d="Mace Cameraman",r="Exclusive",p=200,i="rbxassetid://15941618931",o=713,t={}},
+  {n="SpeakerRepairDrone",d="Speaker Repair Drone",r="Exclusive",p=200,i="rbxassetid://15953181380",o=714,t={"Movable"}},
+  {n="FlamethrowerCameraman",d="Flamethrower Cameraman",r="Exclusive",p=400,i="rbxassetid://16049131986",o=715,t={"AOE"}},
+  {n="GhostCameraman",d="Ghost Cameraman",r="Exclusive",p=1000,i="rbxassetid://16049131486",o=716,t={}},
+  {n="DJSpeakerman",d="DJ Speakerman",r="Exclusive",p=200,i="rbxassetid://16070423636",o=717,t={"Booster"}},
+  {n="AnnouncerCameraman",d="Announcer Cameraman",r="Exclusive",p=300,i="rbxassetid://16070423865",o=718,t={"Booster"}},
+  {n="DJTVMan",d="DJ TV Man",r="Exclusive",p=300,i="rbxassetid://16070423351",o=719,t={"Booster"}},
+  {n="JetpackMaceCameraman",d="Jetpack Mace Cameraman",r="Exclusive",p=300,i="rbxassetid://16146098838",o=720,t={}},
+  {n="TitanClockMan",d="Titan Clock Man",r="Exclusive",p=2000,i="rbxassetid://16146097698",o=721,t={"Splash", "Convert"}},
+  {n="TitanDrillMan",d="Titan Drillman",r="Exclusive",p=750,i="rbxassetid://16244527708",o=722,t={}},
+  {n="SawUpgradedTitanCameraman",d="Saw Upgraded Titan Cameraman",r="Exclusive",p=1750,i="rbxassetid://16283359205",o=723,t={}},
+  {n="ToxicUpgradedTitanCameraman",d="Toxic Upgraded Titan Cameraman",r="Exclusive",p=2000,i="rbxassetid://16283359323",o=724,t={"Splash"}},
+  {n="HyperUpgradedTitanSpeakerman",d="Hyper Upgraded Titan Speakerman",r="Exclusive",p=2000,i="rbxassetid://17040626724",o=725,t={"AOE"}},
+  {n="UpgradedCameraSpider",d="Upgraded Camera Spider",r="Exclusive",p=400,i="rbxassetid://16907517606",o=727,t={"Movable", "Splash"}},
+  {n="AstroUpgradedTitanCameraman",d="Astro Upgraded Titan Cameraman",r="Exclusive",p=2500,i="rbxassetid://17055610277",o=728,t={"Slowing"}},
+  {n="ScientistMech",d="Scientist Mech",r="Exclusive",p=1500,i="rbxassetid://17317790690",o=729,t={"Movable"}},
+  {n="Clockwoman",d="Clockwoman",r="Exclusive",p=600,i="rbxassetid://17448165853",o=730,t={"Booster"}},
+  {n="StreamerCameraman",d="Streamer Cameraman",r="Exclusive",p=800,i="rbxassetid://17743754868",o=731,t={}},
+  {n="Fanman",d="Fanman",r="Exclusive",p=200,i="rbxassetid://18176891629",o=732,t={"AOE"}},
+  {n="LargeFanman",d="Large Fanman",r="Exclusive",p=400,i="rbxassetid://18176891183",o=733,t={"AOE"}},
+  {n="TitanFanman",d="Titan Fanman",r="Exclusive",p=750,i="rbxassetid://18205807701",o=734,t={"AOE"}},
+  {n="BeretCameraman",d="Beret Cameraman",r="Exclusive",p=400,i="rbxassetid://18307505079",o=735,t={"Splash"}},
+  {n="UpgradedLargeLaserCameraman",d="Upgraded Large Laser Cameraman",r="Exclusive",p=700,i="rbxassetid://18444853026",o=736,t={}},
+  {n="TitanBeachBallMan",d="Titan Beach Ball Man",r="Exclusive",p=3000,i="rbxassetid://18621273272",o=737,t={"Piercing", "Splash", "Slowing"}},
+  {n="DementedTitanCameraman",d="Demented Titan Cameraman",r="Exclusive",p=4000,i="rbxassetid://18810974758",o=738,t={"Piercing"}},
+  {n="HotDogSpeakerman",d="Hot Dog Speakerman",r="Exclusive",p=300,i="rbxassetid://18940052856",o=739,t={}},
+  {n="HamburgerTVMan",d="Hamburger TV Man",r="Exclusive",p=400,i="rbxassetid://18940052476",o=740,t={"AOE"}},
+  {n="TitanMeatballMan",d="Titan Meatball Man",r="Exclusive",p=1500,i="rbxassetid://18981352578",o=741,t={"Splash"}},
+  {n="TitanCactusMan",d="Titan Cactus Man",r="Exclusive",p=4000,i="rbxassetid://18940053061",o=742,t={"AOE", "Barrier"}},
+  {n="SwatMutantToilet",d="Swat Mutant Toilet",r="Exclusive",p=500,i="rbxassetid://131817081945532",o=743,t={"Movable"}},
+  {n="SwordLargeCameraman",d="Sword Large Cameraman",r="Exclusive",p=1500,i="rbxassetid://117669323106094",o=744,t={"Piercing"}},
+  {n="SaberMutantToilet",d="Saber Mutant Toilet",r="Exclusive",p=500,i="rbxassetid://105893358523584",o=745,t={"Piercing", "Slowing"}},
+  {n="StaticSpeakerman",d="Static Speakerman",r="Exclusive",p=300,i="rbxassetid://78341571044288",o=746,t={"Static"}},
+  {n="GravityGunCameraman",d="Gravity Gun Cameraman",r="Exclusive",p=2500,i="rbxassetid://110830440329670",o=747,t={"AOE", "Slowing"}},
+  {n="CageScientistClockman",d="Cage Scientist Clockman",r="Exclusive",p=500,i="rbxassetid://90684275692674",o=748,t={}},
+  {n="CameramanCommander",d="Commander Cameraman",r="Exclusive",p=400,i="rbxassetid://71106657868815",o=749,t={"Spawner"}},
+  {n="SummonerPencilman",d="Summoner Pencilman",r="Exclusive",p=1500,i="rbxassetid://138321716101927",o=750,t={}},
+  {n="ToiletMan",d="Toilet Man",r="Exclusive",p=2000,i="rbxassetid://135555217787111",o=751,t={"AOE"}},
+  {n="PrinterMan",d="Printer Man",r="Exclusive",p=100,i="rbxassetid://75916153128895",o=752,t={"Farm"}},
+  {n="DarkPrinterMan",d="Dark Printer Man",r="Exclusive",p=200,i="rbxassetid://107710630409603",o=753,t={"Farm"}},
+  {n="LargePrinterMan",d="Large Printer Man",r="Exclusive",p=300,i="rbxassetid://134260174502933",o=754,t={"Farm"}},
+  {n="TitanPrinterMan",d="Titan Printer Man",r="Exclusive",p=450,i="rbxassetid://114197581408696",o=755,t={"Farm", "Slowing", "Splash"}},
+  {n="Drillwoman",d="Drillwoman",r="Exclusive",p=1500,i="rbxassetid://104422334420276",o=756,t={"Splash"}},
+  {n="AstroLargeTVMan",d="Astro Large TV Man",r="Exclusive",p=1000,i="rbxassetid://120657585828192",o=757,t={"Slowing", "AOE"}},
+  {n="VIPCameraman",d="VIP Cameraman",r="Exclusive",p=800,i="rbxassetid://86278132163620",o=758,t={}},
+  {n="SigmaDrillman",d="Sigma Drillman",r="Exclusive",p=300,i="rbxassetid://88017696858638",o=759,t={"AOE", "Stun"}},
+  {n="Lucky3DPrinterman",d="Lucky 3D Printerman",r="Exclusive",p=600,i="rbxassetid://129738123132256",o=760,t={"Spawner", "Convert"}},
+  {n="Pool",d="Pool",r="Exclusive",p=300,i="rbxassetid://106135130381095",o=760,t={}},
+  {n="iamEvan",d="iamEvan",r="Exclusive",p=700,i="rbxassetid://124192505582326",o=761,t={"Slowing", "Barrier", "AOE"}},
+  {n="Telanthric",d="Telanthric",r="Exclusive",p=400,i="rbxassetid://114814754351143",o=762,t={"Spawner"}},
+  {n="VeryImportantTitan",d="Very Important Titan",r="Exclusive",p=300,i="rbxassetid://82390785334797",o=763,t={}},
+  {n="ZombieHordeCameraman",d="Zombie Horde Cameraman",r="Exclusive",p=400,i="rbxassetid://84111684245104",o=764,t={"Spawner"}},
+  {n="Chair",d="Chair",r="Exclusive",p=600,i="rbxassetid://91873421086663",o=765,t={"Slowing"}},
+  {n="SpeakerDrillPencilClockTVCameraman",d="Speaker Drill Pencil Clock TV Cameraman",r="Exclusive",p=1000,i="rbxassetid://100474198073267",o=766,t={"Slowing", "AOE", "Splash"}},
+  {n="TitanAlienMan",d="Titan Alien Man",r="Exclusive",p=200,i="rbxassetid://104414427523964",o=767,t={"Slowing", "AOE", "Spawner"}},
+  {n="JuggernautTitanTVMan",d="Juggernaut Titan TV Man",r="Exclusive",p=400,i="rbxassetid://111686815373187",o=768,t={"AOE", "Splash", "Slowing"}},
+  {n="BossToilet5",d="Boss Toilet 5.0",r="Exclusive",p=600,i="rbxassetid://131119543295260",o=769,t={"Spawner"}},
+  {n="TheGoldenSkibidi",d="The Golden Skibidi",r="Exclusive",p=1500,i="rbxassetid://94830954607951",o=770,t={"AOE", "Splash", "Slowing", "Stun"}},
+  {n="BassMicrophoneMan",d="Bass Microphone Man",r="Exclusive",p=300,i="rbxassetid://97921039465533",o=771,t={"AOE", "Slowing"}},
+  {n="MicrophoneMan",d="Microphone Man",r="Exclusive",p=300,i="rbxassetid://124605641753608",o=771,t={"Static"}},
+  {n="ShieldMicrophoneMan",d="Shield Microphone Man",r="Exclusive",p=300,i="rbxassetid://82283611524538",o=772,t={"Static"}},
+  {n="AmplifierMicrophoneMan",d="Amplifier Microphone Man",r="Exclusive",p=300,i="rbxassetid://79284917686314",o=773,t={"Booster"}},
+  {n="TitanMicrophoneMan",d="Titan Microphone Man",r="Exclusive",p=300,i="rbxassetid://80486901717487",o=774,t={"Booster"}},
+  {n="TitanTitanMan",d="Titan Titan Man",r="Exclusive",p=2000,i="rbxassetid://113855674289832",o=775,t={"AOE", "Splash"}},
+  {n="SamuraiCameraman",d="Samurai Cameraman",r="Exclusive",p=4000,i="rbxassetid://83632018950035",o=776,t={"Piercing"}},
+  {n="DiceCameraman",d="Dice Cameraman",r="Exclusive",p=800,i="rbxassetid://99926883733301",o=777,t={"Splash"}},
+  {n="TitanSantaCameraman",d="Titan Santa Cameraman",r="Exclusive",p=500,i="rbxassetid://89990351361382",o=778,t={"Splash", "Barrier", "Spawner"}},
+  {n="ForcefieldSpeakerman",d="Forcefield Speakerman",r="Exclusive",p=300,i="rbxassetid://122158320571933",o=779,t={"Forcefield"}},
+  {n="ForcefieldCameraman",d="Forcefield Cameraman",r="Exclusive",p=400,i="rbxassetid://111046440551698",o=780,t={"Forcefield"}},
+  {n="LargeForcefieldCameraman",d="Large Forcefield Cameraman",r="Exclusive",p=400,i="rbxassetid://95645404810265",o=781,t={"Forcefield"}},
+  {n="TitanForcefieldMan",d="Titan Forcefield Man",r="Exclusive",p=600,i="rbxassetid://89390368094815",o=782,t={"Forcefield"}},
+  {n="TitanChimneyMan",d="Titan Chimney Man",r="Exclusive",p=300,i="rbxassetid://129020469942194",o=783,t={"Slowing", "AOE", "Piercing", "Barrier"}},
+  {n="CorruptedTitanClockMan",d="Corrupted Titan Clock Man",r="Exclusive",p=2000,i="rbxassetid://136964392077912",o=784,t={"Splash", "Convert"}},
+  {n="TitanForcefieldWoman",d="Titan Forcefield Woman",r="Exclusive",p=600,i="rbxassetid://96893427960067",o=785,t={"Slowing", "Forcefield", "Forcefield"}},
+  {n="TrapMan",d="Trap Man",r="Exclusive",p=500,i="rbxassetid://126392060116398",o=786,t={"Barrier", "Slowing"}},
+  {n="OctopusCameraman",d="Octopus Cameraman",r="Exclusive",p=400,i="rbxassetid://110222139640124",o=787,t={"Stun"}},
+  {n="TitanTrapMan",d="Titan Trap Man",r="Exclusive",p=1300,i="rbxassetid://113467561392643",o=788,t={"Barrier", "Slowing", "Stun"}},
+  {n="TitanOctopusMan",d="Titan Octopus Man",r="Exclusive",p=700,i="rbxassetid://96615413740181",o=789,t={"Splash"}},
+  {n="ShrimpSpeakerman",d="Shrimp Speakerman",r="Exclusive",p=400,i="rbxassetid://136220067983876",o=790,t={}},
+  {n="CrabCameraman",d="Crab Cameraman",r="Exclusive",p=700,i="rbxassetid://140074039492560",o=791,t={}},
+  {n="OctopusTVMan",d="Octopus TV Man",r="Exclusive",p=800,i="rbxassetid://127419357709295",o=792,t={}},
+  {n="Backman",d="Backman",r="Exclusive",p=1000,i="rbxassetid://130192492056569",o=793,t={"Spawner"}},
+  {n="KingpinTitanCameraman",d="Kingpin Titan Cameraman",r="Exclusive",p=250,i="rbxassetid://93530395671276",o=794,t={"Farm", "Spawner", "Booster"}},
+  {n="OctopusVIP",d="Octopus VIP",r="Exclusive",p=250,i="rbxassetid://98158843828935",o=794,t={"Farm", "Spawner"}},
+  {n="UpgradedScientistClockman",d="Upgraded Scientist Clockman",r="Exclusive",p=550,i="rbxassetid://128471683825162",o=795,t={"Barrier", "Farm", "Booster"}},
+  {n="TitanAngelicCameraman",d="Titan Angelic Cameraman",r="Exclusive",p=800,i="rbxassetid://99852369515410",o=796,t={"Splash", "Convert"}},
+  {n="SamuraiSpeakerman",d="Samurai Speakerman",r="Exclusive",p=300,i="rbxassetid://97238710757862",o=797,t={"Piercing"}},
+  {n="ShogunCameraman",d="Shogun Cameraman",r="Exclusive",p=300,i="rbxassetid://90734995686279",o=798,t={"AOE"}},
+  {n="TitanSamuraiSpeakerwoman",d="Titan Samurai Speakerwoman",r="Exclusive",p=300,i="rbxassetid://110866801369945",o=799,t={"Assassin", "Piercing", "Splash"}},
+  {n="TitanSamuraiCameraman",d="Titan Samurai Cameraman",r="Exclusive",p=300,i="rbxassetid://95535982281341",o=800,t={"Splash", "Slowing", "Debuff"}},
+  {n="ZombieTitanTVMan",d="Zombie Titan TV Man",r="Exclusive",p=300,i="rbxassetid://133519716389820",o=801,t={"Slowing", "AOE", "Piercing"}},
+  {n="InfectedPlungerMan",d="Infected Plunger Man",r="Exclusive",p=500,i="rbxassetid://92580296703761",o=803,t={}},
+  {n="InfectedFutureClockman",d="Infected Future Clockman",r="Exclusive",p=600,i="rbxassetid://86186112277315",o=804,t={"Slowing"}},
+  {n="TitanInfectedSpeakerman",d="Titan Infected Speakerman",r="Exclusive",p=2500,i="rbxassetid://79356273272334",o=805,t={"AOE", "Slowing", "Splash", "Convert"}},
+  {n="InfectedToilet",d="Infected Toilet",r="Exclusive",p=400,i="rbxassetid://74486880165114",o=806,t={"AOE", "Slowing"}},
+  {n="DualBladeSamuraiCameraman",d="Dual Blade Samurai Cameraman",r="Exclusive",p=4000,i="rbxassetid://103875664542747",o=808,t={"Piercing"}},
+  {n="ScientistCameraman1337",d="Scientist Cameraman 1337",r="Exclusive",p=450,i="rbxassetid://84635257855428",o=809,t={"Splash", "Stun", "Farm"}},
+  {n="PrinterHenchman",d="Printer Henchman",r="Exclusive",p=400,i="rbxassetid://130086988400914",o=810,t={"Farm"}},
+  {n="TitanEggreaper",d="Titan Eggreaper",r="Exclusive",p=1500,i="rbxassetid://120155240223491",o=811,t={"Piercing", "Slowing"}},
+  {n="TungTung",d="Tung Tung",r="Exclusive",p=300,i="rbxassetid://72153902660780",o=813,t={}},
+  {n="Tralala",d="Tralalero Tralala",r="Exclusive",p=600,i="rbxassetid://89538395149741",o=814,t={"Movable"}},
+  {n="BonecaAmbalabu",d="Boneca Ambalabu",r="Exclusive",p=800,i="rbxassetid://81897430467144",o=815,t={"Knockback"}},
+  {n="BrrBrrPatapim",d="Brr Brr Patapim",r="Exclusive",p=1800,i="rbxassetid://113458232015472",o=816,t={"Petrify", "Barrier"}},
+  {n="GalaxyTungTung",d="Galaxy Tung Tung",r="Exclusive",p=2000,i="rbxassetid://71768750869333",o=817,t={}},
+  {n="HunterAstroMutant",d="Hunter Astro Mutant",r="Exclusive",p=2150,i="rbxassetid://94187189645818",o=818,t={"Piercing"}},
+  {n="ChimpanziniBananini",d="Chimpanzini Bananini",r="Exclusive",p=700,i="rbxassetid://118930756538418",o=819,t={"Movable"}},
+  {n="BombombiniGusini",d="Bombombini Gusini",r="Exclusive",p=850,i="rbxassetid://99253045992266",o=820,t={}},
+  {n="CappuccinoAssassino",d="Cappuccino Assassino",r="Exclusive",p=1000,i="rbxassetid://115214642563534",o=821,t={}},
+  {n="BombardiroCrocodilo",d="Bombardiro Crocodilo",r="Exclusive",p=1300,i="rbxassetid://83276736974956",o=822,t={"Movable", "Splash"}},
+  {n="CorruptBombardiroCrocodilo",d="Corrupt Bombardiro Crocodilo",r="Exclusive",p=1500,i="rbxassetid://98359703351697",o=823,t={"Movable", "Splash", "Slowing"}},
+  {n="GiraffaMeloniera",d="Giraffa Meloniera",r="Exclusive",p=1800,i="rbxassetid://82645914977103",o=824,t={"Splash", "Stun"}},
+  {n="GammaRaySniper",d="Gamma Ray Sniper",r="Exclusive",p=1300,i="rbxassetid://90789187283221",o=825,t={"Toxic", "Piercing"}},
+  {n="ChronoSkull",d="Chrono Skull",r="Exclusive",p=1500,i="rbxassetid://129359588895545",o=826,t={"Movable", "AOE"}},
+  {n="BrutusTheBound",d="Brutus The Bound",r="Exclusive",p=1200,i="rbxassetid://90919078931421",o=828,t={"AOE"}},
+  {n="TitanOrcaSpeakerman",d="Titan Orca Speakerman",r="Exclusive",p=1000,i="rbxassetid://100861960088899",o=829,t={"Splash"}},
+  {n="TitanSharkSpeakerman",d="Titan Shark Speakerman",r="Exclusive",p=1000,i="rbxassetid://93901184818971",o=830,t={"Splash"}},
+  {n="TitanCrocodileSpeakerman",d="Titan Crocodile Speakerman",r="Exclusive",p=200,i="rbxassetid://78065867429374",o=831,t={"Splash"}},
+  {n="TitanKrakenSpeakerman",d="Titan Kraken Speakerman",r="Exclusive",p=1300,i="rbxassetid://82713522071527",o=832,t={"Splash", "Radioactive"}},
+  {n="TitanLeviathanSpeakerman",d="Titan Leviathan Speakerman",r="Exclusive",p=1300,i="rbxassetid://96130193134659",o=833,t={"Splash", "Radioactive"}},
+  {n="TitanReaperTVMan",d="Titan Reaper TV Man",r="Exclusive",p=1100,i="rbxassetid://89335140501067",o=834,t={"Piercing", "Radioactive"}},
+  {n="DisasterScientistMech",d="Disaster Scientist Mech",r="Exclusive",p=1000,i="rbxassetid://78971802576971",o=835,t={"Splash"}},
+  {n="BalloonPopTVMan",d="Balloon Pop TV Man",r="Exclusive",p=800,i="rbxassetid://129203385088273",o=836,t={"Splash"}},
+  {n="RingmasterCameraman",d="Ringmaster Cameraman",r="Exclusive",p=800,i="rbxassetid://75715536387283",o=837,t={"Booster"}},
+  {n="CarnivalBassBlasterSpeakerman",d="Carnival Bass Blaster Speakerman",r="Exclusive",p=900,i="rbxassetid://77164152116360",o=838,t={"Splash"}},
+  {n="CornFarmer",d="Corn Farmer",r="Exclusive",p=150,i="rbxassetid://94271723347793",o=839,t={"Farm"}},
+  {n="ScientistSpeakerman",d="Scientist Speakerman",r="Exclusive",p=400,i="rbxassetid://84806127791610",o=840,t={"Barrier"}},
+  {n="CyberTitanCameraman",d="Cyber Titan Cameraman",r="Exclusive",p=1200,i="rbxassetid://140344444484883",o=842,t={"Piercing", "AOE"}},
+  {n="TitanAdminCameraman",d="Titan Admin Cameraman",r="Exclusive",p=4000,i="rbxassetid://131209486791963",o=846,t={"AOE"}},
+  {n="AstroBossToilet",d="Astro Boss Toilet",r="Exclusive",p=1000,i="rbxassetid://70515833372833",o=847,t={"Splash"}},
+  {n="TitanSantaTVMan",d="Titan Santa TV Man",r="Exclusive",p=300,i="rbxassetid://136536581619548",o=848,t={"Farm", "Debuff"}},
+  {n="NorthernTitanClockman",d="Northern Titan Clockman",r="Exclusive",p=1200,i="rbxassetid://124162756663924",o=849,t={"AOE", "Splash", "Slowing"}},
+  {n="UpgradedTitanDrillMan",d="Upgraded Titan Drillman",r="Ultimate",p=4000,i="rbxassetid://16427931085",o=850,t={}},
+  {n="UpgradedTitanClockman",d="Upgraded Titan Clockman",r="Ultimate",p=3500,i="rbxassetid://17451115710",o=851,t={"Slowing", "Piercing", "Convert"}},
+  {n="GoldenTitanSpeakerman",d="Golden Speakerman Titan",r="Ultimate",p=550,i="rbxassetid://18957757107",o=852,t={"Farm"}},
+  {n="UpgradedTitanDrilldragon",d="Upgraded Titan Drilldragon",r="Ultimate",p=6000,i="rbxassetid://104071288598302",o=853,t={"AOE", "Slowing"}},
+  {n="QuantumCameraman",d="Quantum Cameraman",r="Ultimate",p=2000,i="rbxassetid://121371425317184",o=854,t={"AOE", "Barrier", "Slowing"}},
+  {n="AngelicGuardian",d="Angelic Guardian",r="Ultimate",p=3000,i="rbxassetid://91322886694496",o=855,t={"Splash", "Piercing"}},
+  {n="TitanWarlordClockman",d="Titan Warlord Clockman",r="Ultimate",p=1200,i="rbxassetid://82823949872589",o=856,t={"Piercing", "Booster", "AOE", "Spawner", "Stun", "Slowing"}},
+  {n="TitanGlacierTVMan",d="Titan Glacier TV Man",r="Ultimate",p=1000,i="rbxassetid://91262245889272",o=857,t={"AOE", "Slowing", "Barrier", "Stun"}},
+  {n="FrostTitanSpeakerman",d="Frost Speakerman Titan",r="Ultimate",p=2000,i="rbxassetid://93166791336793",o=858,t={"AOE", "Piercing", "Slowing"}},
+  {n="TelanthricTitan",d="Telanthric Titan",r="Ultimate",p=2000,i="rbxassetid://75879707260293",o=859,t={"AOE", "Piercing", "Slowing", "Debuff"}},
+  {n="SinisterTitanClockman",d="Sinister Titan Clockman",r="Ultimate",p=2000,i="rbxassetid://84795765000202",o=860,t={"Stun", "Barrier", "Slowing", "Piercing"}},
+  {n="HackedJuggernautTitan",d="Hacked Juggernaut Titan",r="Ultimate",p=2000,i="rbxassetid://97011844527227",o=861,t={"Splash", "Slowing", "AOE"}},
+  {n="NukeTVMan",d="Nuke Titan TV Man",r="Ultimate",p=2000,i="rbxassetid://121800843381211",o=862,t={"AOE", "Splash"}},
+  {n="TitanCryoClockStriker",d="Titan Cryo Clock Striker",r="Ultimate",p=1250,i="rbxassetid://121889939197941",o=863,t={"Piercing"}},
+  {n="ChronoClockman",d="Chrono Clockman",r="Ultimate",p=1350,i="rbxassetid://99595192803447",o=864,t={"Slowing", "Splash", "Piercing"}},
+  {n="TitanAstroDuchess",d="Titan Astro Duchess",r="Ultimate",p=1450,i="rbxassetid://88156810902325",o=865,t={"Slowing", "Splash"}},
+  {n="TitanReaperCameraman",d="Titan Reaper Cameraman",r="Ultimate",p=1450,i="rbxassetid://116560283545745",o=866,t={"Piercing", "Slowing"}},
+  {n="TitanGardeningCameraman",d="Titan Gardening Cameraman",r="Ultimate",p=1200,i="rbxassetid://86308582088770",o=867,t={"Splash", "Stun"}},
+  {n="FuturisticTitanCameraman",d="Futuristic Titan Cameraman",r="Ultimate",p=1000,i="rbxassetid://116244023380762",o=868,t={"Radioactive", "Splash"}},
+  {n="FuturisticTitanSpeakerman",d="Futuristic Titan Speakerman",r="Ultimate",p=1250,i="rbxassetid://114030852325272",o=869,t={"Slowing", "Splash"}},
+  {n="KaijuTitanSpeakerman",d="Komodo Speakerman Titan",r="Ultimate",p=1100,i="rbxassetid://90385491889796",o=870,t={"Splash", "Slowing"}},
+  {n="TitanBucketHeadSpeakerWoman",d="Titan Bucket Head Speaker Woman",r="Ultimate",p=3000,i="rbxassetid://95831827201850",o=871,t={"Splash", "Radioactive"}},
+  {n="TitanPlungerCameraman",d="Titan Plunger Cameraman",r="Ultimate",p=3000,i="rbxassetid://93685341857723",o=872,t={"AOE", "Slowing"}},
+  {n="CloneTitanTVMan",d="Clone Titan TV Man",r="Ultimate",p=1500,i="rbxassetid://109451176808973",o=875,t={"AOE", "Slowing", "Stun"}},
+  {n="TitanPilgrimCameraman",d="Titan Pilgrim Cameraman",r="Ultimate",p=1250,i="rbxassetid://134371506508120",o=876,t={"Splash"}},
+  {n="Jeffrey",d="Jeffrey",r="Ultimate",p=1500,i="rbxassetid://116354615571549",o=877,t={"Splash", "AOE", "Convert"}},
+  {n="OwnerCameraman",d="Owner Cameraman",r="Ultimate",p=3000,i="rbxassetid://81078566950979",o=878,t={"AOE", "Stun"}},
+  {n="TitanYetiTVMan",d="Titan Yeti TV Man",r="Ultimate",p=1500,i="rbxassetid://126584077041135",o=900,t={"LineAoE", "AOE", "Slowing"}},
+  {n="TitanClockmaker",d="Titan Clockmaker",r="Ultimate",p=1600,i="rbxassetid://139825533263844",o=901,t={"Spawner"}},
+  {n="TitanCinnamonman",d="Titan Cinnamon Man",r="Godly",p=2500,i="rbxassetid://105505247014798",o=902,t={"AOE"}},
+  {n="ManFaceMan",d="Man Face Man",r="Godly",p=500,i="rbxassetid://131927588085286",o=903,t={"Splash"}},
+  {n="ExecutionerTitanSpeakerman",d="Executioner Speakerman",r="Celestial",p=2350,i="rbxassetid://110050494042448",o=950,t={"AOE", "Piercing", "Splash"}},
+  {n="OmegaReactorOverlord",d="Omega Reactor Overlord",r="Celestial",p=1800,i="rbxassetid://138964412018013",o=951,t={"Radioactive", "Splash"}},
+  {n="TitanColosseusMaximus",d="Titan Colosseus Maximus",r="Celestial",p=1500,i="rbxassetid://112120020089919",o=952,t={"AOE", "Piercing", "Stun"}},
+  {n="PlasmaTitanCameraman",d="Plasma Titan Cameraman",r="Celestial",p=1900,i="rbxassetid://101462208749151",o=953,t={"Splash", "Slowing", "Knockback", "AOE"}},
+  {n="TitanWatchmanOfDoom",d="Titan Watchman Of Doom",r="Celestial",p=1650,i="rbxassetid://71104966752621",o=954,t={"Splash", "Radioactive"}},
+  {n="SummerJuggernaut",d="Summer Juggernaut",r="Celestial",p=1650,i="rbxassetid://78388482632722",o=955,t={"Splash"}},
+  {n="TitanMafiaToilet",d="Titan Mafia Toilet",r="Celestial",p=1200,i="rbxassetid://74206592695116",o=956,t={"Slowing", "Splash"}},
+  {n="TitanAbomination",d="Titan Abomination",r="Celestial",p=1650,i="rbxassetid://104733469636316",o=957,t={"Splash", "Stun"}},
+  {n="FuturisticG-Man",d="Futuristic G-Man",r="Celestial",p=1500,i="rbxassetid://98941874672141",o=958,t={"Splash", "AOE", "Radioactive"}},
+  {n="PuppetMasterTVMan",d="Puppet Master TV Man",r="Celestial",p=1300,i="rbxassetid://113564630551508",o=959,t={"Slowing", "Splash", "Convert"}},
+  {n="ChainedWatchmanOfDoom",d="Chained Watchman Of Doom",r="Celestial",p=1650,i="rbxassetid://96222220215681",o=960,t={"Splash", "AOE", "Radioactive"}},
+  {n="TitanSpeakerman3",d="Titan Speakerman 3.0",r="Celestial",p=2000,i="rbxassetid://124013007180849",o=961,t={"Splash"}},
+  {n="TitanKrampus",d="Titan Krampus",r="Celestial",p=1800,i="rbxassetid://88299014111806",o=962,t={"AOE", "Splash", "Slowing"}},
+  {n="EngineerSpeakerman",d="Engineer Speakerman",r="Exclusive",p=500,i="rbxassetid://131957405501482",o=999999,t={"Booster"}},
+  {n="HazmatCameraman",d="Hazmat Cameraman",r="Exclusive",p=400,i="rbxassetid://110322347180645",o=999999,t={"AOE"}},
+  {n="PhysicianSpeakerman",d="Physician Speakerman",r="Exclusive",p=400,i="rbxassetid://71674178176024",o=999999,t={"Healer"}},
+  {n="VikingSpeakerman",d="Viking Speakerman",r="Exclusive",p=900,i="rbxassetid://80315810605925",o=999999,t={"AOE", "Piercing"}},
+}
+
+-- страховка: если в базе вдруг оказалась коммонка — вырезаем
+do
+    local kept = {}
+    for _, u in ipairs(UNITS) do
+        if not COMMON[u.r] then
+            kept[#kept + 1] = u
+        end
+    end
+    UNITS = kept
+end
+
+local BY_NAME = {}
+for _, u in ipairs(UNITS) do
+    BY_NAME[u.n] = u
+end
+
+-- ============================================================
+-- 3. Редкости: порядок и цвета
+-- ============================================================
+local FALLBACK_RARITY_COLORS = {
+    Rare = Color3.fromRGB(70, 150, 255),
+    Epic = Color3.fromRGB(170, 95, 255),
+    Legendary = Color3.fromRGB(255, 170, 60),
+    Mythic = Color3.fromRGB(255, 85, 95),
+    Godly = Color3.fromRGB(90, 230, 255),
+    Exclusive = Color3.fromRGB(250, 215, 90),
+    Ultimate = Color3.fromRGB(255, 105, 220),
+    Celestial = Color3.fromRGB(255, 240, 160),
+}
+
+local RARITY_ORDER = {}
+do
+    local rs = MF.SharedSettings and MF.SharedSettings.Rarities
+    local seen = {}
+    if type(rs) == "table" then
+        local list = {}
+        for name, cfg in pairs(rs) do
+            if type(name) == "string" and not COMMON[name] then
+                local ord = (type(cfg) == "table" and tonumber(cfg.Order)) or 0
+                list[#list + 1] = { name = name, order = ord }
+            end
+        end
+        table.sort(list, function(a, b) return a.order < b.order end)
+        for _, v in ipairs(list) do
+            local has = false
+            for _, u in ipairs(UNITS) do
+                if u.r == v.name then has = true break end
+            end
+            if has and not seen[v.name] then
+                seen[v.name] = true
+                RARITY_ORDER[#RARITY_ORDER + 1] = v.name
+            end
+        end
+    end
+    for _, u in ipairs(UNITS) do
+        local r = u.r
+        if type(r) == "string" and not COMMON[r] and not seen[r] then
+            seen[r] = true
+            RARITY_ORDER[#RARITY_ORDER + 1] = r
+        end
+    end
+end
+
+local function rarity_color(name)
+    local rs = MF.SharedSettings and MF.SharedSettings.Rarities
+    local cfg = type(rs) == "table" and rs[name]
+    if type(cfg) == "table" then
+        local ok, c = pcall(function() return cfg.Color end)
+        if ok and typeof(c) == "Color3" then return c end
+    end
+    return FALLBACK_RARITY_COLORS[name] or Color3.fromRGB(210, 210, 210)
+end
+
+-- ============================================================
+-- 4. Локальный инвентарь (хук MF.Inventory)
+-- real_by_name / real_by_uid — только настоящие копии игрока.
+-- local_copies / local_by_name — только то, что добавили мы.
+-- ============================================================
+local Inv = MF.Inventory
+local patched = false
+local orig_all, orig_cfg, orig_copy, orig_owned
+local local_copies = {}   -- local uid -> { id = name, copy = {...} }
+local local_by_name = {}  -- name -> local uid
+local real_by_name = {}   -- name -> real uid
+local real_by_uid = {}    -- real uid -> name
+
+local function default_config(id)
+    local td = MF.SharedSettings and MF.SharedSettings.TroopDatas
+    if type(td) == "table" and td[id] ~= nil then
+        return td[id]
+    end
+    local u = BY_NAME[id]
+    if u then
+        return {
+            DisplayName = u.d,
+            Rarity = u.r,
+            Price = u.p,
+            Icon = u.i,
+            Order = u.o,
+            StatsShowing = {},
+        }
+    end
+    return nil
+end
+
+local function scan_real()
+    real_by_name = {}
+    real_by_uid = {}
+    if type(orig_all) ~= "function" then return end
+    local ok, out = pcall(orig_all, { "Troops", "Crates" })
+    if not ok or type(out) ~= "table" then return end
+    for _, row in ipairs(out) do
+        if type(row) == "table" and row[1] == "Troops" then
+            local id, uid = row[2], row[3]
+            if id and uid then
+                real_by_uid[uid] = id
+                if real_by_name[id] == nil then real_by_name[id] = uid end
+            end
+        end
+    end
+end
+
+local function patch_inventory()
+    if patched then return true end
+    if type(Inv) ~= "table" then
+        -- Inventory может быть не table (редко): пробуем присвоить через pcall
+        local ok = pcall(function()
+            if Inv.GetAllCopies ~= nil then patched = true end
+        end)
+        if not ok or not patched then return false end
+    end
+    patched = true
+    orig_all = Inv.GetAllCopies
+    orig_cfg = Inv.GetItemConfig
+    orig_copy = Inv.GetCopyData
+    orig_owned = Inv.GetOwnedUIDs
+
+    if type(orig_all) == "function" then
+        Inv.GetAllCopies = function(filter)
+            local out = orig_all(filter)
+            if type(out) ~= "table" then out = {} end
+            local want_troops = true
+            if type(filter) == "table" and not table.find(filter, "Troops") then
+                want_troops = false
+            end
+            -- карта реальных копий из того, что вернул оригинал
+            local present = {}
+            for _, row in ipairs(out) do
+                if type(row) == "table" and row[1] == "Troops" then
+                    local id, uid = row[2], row[3]
+                    if id and uid then
+                        present[id] = uid
+                        real_by_uid[uid] = id
+                        if real_by_name[id] == nil then real_by_name[id] = uid end
+                    end
+                end
+            end
+            if want_troops then
+                -- докидываем локальные, которых нет среди реальных
+                for uid, rec in pairs(local_copies) do
+                    if present[rec.id] == nil and real_by_name[rec.id] == nil then
+                        out[#out + 1] = { "Troops", rec.id, uid, rec.copy }
+                        present[rec.id] = uid
+                    end
+                end
+            end
+            return out
+        end
+    end
+
+    if type(orig_cfg) == "function" then
+        Inv.GetItemConfig = function(cat, id)
+            local r = orig_cfg(cat, id)
+            if r ~= nil then return r end
+            if cat == "Troops" then return default_config(id) end
+            return nil
+        end
+    end
+
+    if type(orig_copy) == "function" then
+        Inv.GetCopyData = function(uid, cat)
+            local rec = local_copies[uid]
+            if rec and (cat == nil or cat == "Troops") then
+                return true, rec.copy
+            end
+            return orig_copy(uid, cat)
+        end
+    end
+
+    if type(orig_owned) == "function" then
+        Inv.GetOwnedUIDs = function(cat, id)
+            local out = orig_owned(cat, id)
+            if type(out) ~= "table" then out = {} end
+            if cat == "Troops" then
+                for uid, rec in pairs(local_copies) do
+                    if rec.id == id and not table.find(out, uid) then
+                        out[#out + 1] = uid
+                    end
+                end
+            end
+            return out
+        end
+    end
+
+    scan_real()
+    return true
+end
+
+-- uid для юнита: реальная копия -> локальная копия -> создать локальную (если create)
+local function uid_for(name, create)
+    if real_by_name[name] then return real_by_name[name], false end
+    if local_by_name[name] then return local_by_name[name], false end
+    if create == false then return nil end
+    local uid = "ttdlocal_" .. tostring(name)
+    if not local_copies[uid] then
+        local_copies[uid] = {
+            id = name,
+            copy = { CreationTime = os.time(), Serial = 0, Locked = false },
+        }
+    end
+    local_by_name[name] = uid
+    return uid, true
+end
+
+-- вернёт uid и флаг created (true = реально добавили, false = уже был)
+local function add_local_copy(name)
+    patch_inventory()
+    scan_real()
+    return uid_for(name, true)
+end
+
+-- ============================================================
+-- 5. Данные игрока, UI-хуки
+-- ============================================================
+local function get_replica()
+    if not (MF.PlrDataHandler and MF.PlrDataHandler.WaitForLocalDataReplica) then
+        return nil
+    end
+    local ok, rep = pcall(function()
+        return MF.PlrDataHandler:WaitForLocalDataReplica()
+    end)
+    if ok then return rep end
+    return nil
+end
+
+local function get_data()
+    local rep = get_replica()
+    if not rep then return nil end
+    local ok, data = pcall(function()
+        return rep:GetData()
+    end)
+    if ok and type(data) == "table" then return data end
+    return nil
+end
+
+local function hotbar_slots(data)
+    if data and tonumber(data.HotbarSlots) then
+        return math.clamp(tonumber(data.HotbarSlots), 1, 9)
+    end
+    local ss = MF.SharedSettings
+    if ss and tonumber(ss.DefaultHotbarSlots) then
+        return math.clamp(tonumber(ss.DefaultHotbarSlots), 1, 9)
+    end
+    return 5
+end
+
+local function call_env_fn(scr, fn_name)
+    if not scr then return false end
+    if typeof(getsenv) == "function" then
+        local ok, env = pcall(getsenv, scr)
+        if ok and type(env) == "table" and type(env[fn_name]) == "function" then
+            local ok2 = pcall(env[fn_name])
+            if ok2 then return true end
+        end
+    end
+    if typeof(getfenv) == "function" then
+        local ok, env = pcall(getfenv, scr)
+        if ok and type(env) == "table" and type(env[fn_name]) == "function" then
+            local ok2 = pcall(env[fn_name])
+            if ok2 then return true end
+        end
+    end
+    -- последний вариант: перезапуск скрипта (он сам делает UpdateInventory/Changed)
+    pcall(function() scr.Disabled = true end)
+    task.wait(0.05)
+    pcall(function() scr.Disabled = false end)
+    return true
+end
+
+local function find_in_player_gui(name, path_hint)
+    local pg = LP:FindFirstChild("PlayerGui")
+    if not pg then return nil end
+    if path_hint then
+        local cur = pg
+        for _, part in ipairs(path_hint) do
+            cur = cur and cur:FindFirstChild(part)
+        end
+        if cur and cur.Name == name and cur:IsA("LocalScript") then return cur end
+    end
+    for _, d in ipairs(pg:GetDescendants()) do
+        if d:IsA("LocalScript") and d.Name == name then return d end
+    end
+    return nil
+end
+
+local function refresh_unit_inventory()
+    local scr = find_in_player_gui("UnitInvHandler")
+    if not scr then return false, "UnitInvHandler not found (not in lobby?)" end
+    call_env_fn(scr, "UpdateInventory")
+    return true
+end
+
+local function refresh_hotbar()
+    local scr = find_in_player_gui("SelectorHandler", { "MainFrames", "BottomBar", "Troops", "SelectorHandler" })
+    if not scr then return false end
+    call_env_fn(scr, "Changed")
+    return true
+end
+
+-- ============================================================
+-- 6. Экипировка (только существующие uid, слоты хотбара)
+-- ============================================================
+local keep_slots = {} -- slot -> { name = name, uid = uid }
+
+local function find_slot_by_uid(data, uid, maxs)
+    for i = 1, maxs do
+        local ids = data.EquippedTroopIds
+        if ids and ids[i] == uid then return i end
+    end
+    return nil
+end
+
+local function local_toggle_equip(uid)
+    local name = real_by_uid[uid] or (local_copies[uid] and local_copies[uid].id)
+    if not name then return false, "unknown uid" end
+    local data = get_data()
+    if not data then return false, "no player data" end
+    data.EquippedTroops = data.EquippedTroops or {}
+    data.EquippedTroopIds = data.EquippedTroopIds or {}
+    local maxs = hotbar_slots(data)
+
+    local existing = find_slot_by_uid(data, uid, maxs)
+    if existing then
+        data.EquippedTroops[existing] = ""
+        data.EquippedTroopIds[existing] = ""
+        keep_slots[existing] = nil
+    else
+        local slot = nil
+        for i = 1, maxs do
+            local id = data.EquippedTroopIds[i]
+            if id == nil or id == "" then
+                slot = i
+                break
+            end
+        end
+        if not slot then return false, "no free hotbar slots (" .. maxs .. ")" end
+        data.EquippedTroops[slot] = name
+        data.EquippedTroopIds[slot] = uid
+        keep_slots[slot] = { name = name, uid = uid }
+    end
+    refresh_hotbar()
+    refresh_unit_inventory()
+    return true, name
+end
+
+local function apply_slot(slot, name)
+    local data = get_data()
+    if not data then return false, "no player data" end
+    patch_inventory()
+    scan_real()
+    local maxs = hotbar_slots(data)
+    slot = math.clamp(slot, 1, maxs)
+    local uid, created = uid_for(name, true)
+    if not uid then return false, "no uid for unit" end
+    data.EquippedTroops = data.EquippedTroops or {}
+    data.EquippedTroopIds = data.EquippedTroopIds or {}
+    -- если этот uid уже стоит в другом слоте — переезжает, слот не плодится
+    for i = 1, maxs do
+        if i ~= slot and data.EquippedTroopIds[i] == uid then
+            data.EquippedTroops[i] = ""
+            data.EquippedTroopIds[i] = ""
+            keep_slots[i] = nil
+        end
+    end
+    data.EquippedTroops[slot] = name
+    data.EquippedTroopIds[slot] = uid
+    keep_slots[slot] = { name = name, uid = uid }
+    refresh_hotbar()
+    refresh_unit_inventory()
+    return true, uid, created
+end
+
+-- перехват ToggleEquipTroop: клик по карточке в инвентаре игры
+local function hook_toggle_equip()
+    local net = MF.Network
+    if type(net) ~= "table" or type(net.Fire) ~= "function" then return false end
+    local orig_fire = net.Fire
+    local ok = pcall(function()
+        net.Fire = function(name, ...)
+            if name == "ToggleEquipTroop" then
+                local uid = ...
+                if uid ~= nil and local_copies[uid] ~= nil then
+                    -- uid локальный: обрабатываем сами, серверу не шлём
+                    local ok2, err = pcall(local_toggle_equip, uid)
+                    if not ok2 then
+                        warn("[TTD] toggle error: " .. tostring(err))
+                    end
+                    return
+                end
+            end
+            return orig_fire(name, ...)
+        end
+    end)
+    return ok
+end
+
+-- держим слоты, если сервер шлёт обновление реплики
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        local any = false
+        for _ in pairs(keep_slots) do any = true break end
+        if any then
+            local data = get_data()
+            if data then
+                data.EquippedTroops = data.EquippedTroops or {}
+                data.EquippedTroopIds = data.EquippedTroopIds or {}
+                local maxs = hotbar_slots(data)
+                local changed = false
+                for slot, rec in pairs(keep_slots) do
+                    if slot > maxs then
+                        keep_slots[slot] = nil
+                    elseif data.EquippedTroops[slot] ~= rec.name or data.EquippedTroopIds[slot] ~= rec.uid then
+                        data.EquippedTroops[slot] = rec.name
+                        data.EquippedTroopIds[slot] = rec.uid
+                        changed = true
+                    end
+                end
+                if changed then refresh_hotbar() end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- 7. GUI на WindUI (Gena Scripts)
+-- ============================================================
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
+
+local COL = {
+    bg = Color3.fromRGB(13, 26, 46),
+    card = Color3.fromRGB(24, 46, 76),
+    card2 = Color3.fromRGB(36, 66, 104),
+    text = Color3.fromRGB(236, 247, 255),
+    dim = Color3.fromRGB(150, 185, 215),
+    accent = Color3.fromRGB(140, 225, 255),
+    blue = Color3.fromRGB(64, 150, 225),
+    amber = Color3.fromRGB(110, 86, 40),
+}
+
+local state = { selected = nil, query = "" }
+
+-- от лучшей редкости к худшей
+local RANK = { Celestial = 1, Ultimate = 2, Exclusive = 3, Godly = 4, Mythic = 5, Legendary = 6, Epic = 7, Rare = 8 }
+local SORTED = {}
+for i, u in ipairs(UNITS) do SORTED[i] = u end
+table.sort(SORTED, function(a, b)
+    local ra, rb = RANK[a.r] or 99, RANK[b.r] or 99
+    if ra ~= rb then return ra < rb end
+    if a.p ~= b.p then return a.p > b.p end
+    return a.n < b.n
+end)
+
+local function new(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do
+        pcall(function() o[k] = v end)
+    end
+    o.Parent = parent
+    return o
+end
+
+local function corner(parent, radius)
+    new("UICorner", { CornerRadius = UDim.new(0, radius or 6) }, parent)
+end
+
+-- падающий снег поверх панели (клики не перехватывает)
+local TweenService = game:GetService("TweenService")
+local function add_snow(parent, amount)
+    parent.ClipsDescendants = true
+    for _ = 1, amount do
+        local flake = new("TextLabel", {
+            BackgroundTransparency = 1,
+            Text = "❄",
+            TextColor3 = Color3.fromRGB(225, 245, 255),
+            ZIndex = 20,
+        }, parent)
+        task.spawn(function()
+            local first = true
+            while flake.Parent do
+                local size = math.random(8, 16)
+                local x = math.random()
+                local y = first and math.random() or -0.1
+                local time = (1.1 - y) * (math.random(50, 90) / 10)
+                first = false
+                flake.Size = UDim2.fromOffset(size, size)
+                flake.TextSize = size
+                flake.TextTransparency = math.random(35, 70) / 100
+                flake.Rotation = 0
+                flake.Position = UDim2.new(x, 0, y, 0)
+                local tween = TweenService:Create(flake, TweenInfo.new(time, Enum.EasingStyle.Linear), {
+                    Position = UDim2.new(x + math.random(-8, 8) / 100, 0, 1, 10),
+                    Rotation = math.random(-180, 180),
+                })
+                tween:Play()
+                task.wait(time)
+            end
+        end)
+    end
+end
+
+-- повторный запуск: убираем старое окно
+local env = (getgenv and getgenv()) or _G
+if env.TTDSpawnerWindow then
+    pcall(function() env.TTDSpawnerWindow:Destroy() end)
+end
+
+pcall(function()
+    WindUI:AddTheme({
+        Name = "Winter",
+        Accent = Color3.fromRGB(64, 150, 225),
+        Background = Color3.fromRGB(10, 20, 38),
+        Outline = Color3.fromRGB(170, 225, 255),
+        Text = Color3.fromRGB(236, 247, 255),
+        Placeholder = Color3.fromRGB(150, 185, 215),
+        Button = Color3.fromRGB(36, 66, 104),
+        Icon = Color3.fromRGB(170, 225, 255),
+    })
+end)
+
+local Window = WindUI:CreateWindow({
+    Title = "TTD Units Spawner 🌟 ❄️",
+    Folder = "TTDUnitsSpawner",
+    Icon = "snowflake",
+    NewElements = true,
+    Size = UDim2.fromOffset(600, 440),
+    SideBarWidth = 140,
+    HideSearchBar = true,
+    OpenButton = {
+        Title = "TTD Units 🌟",
+        CornerRadius = UDim.new(1, 0),
+        StrokeThickness = 3,
+        Enabled = true, -- плавающая кнопка открытия/закрытия гуи
+        Draggable = true,
+        OnlyMobile = false,
+        Color = ColorSequence.new(Color3.fromHex("#30FF6A"), Color3.fromHex("#e7ff2f")),
+    },
+    Topbar = { Height = 44, ButtonsType = "Default" },
+})
+env.TTDSpawnerWindow = Window
+pcall(function() WindUI:SetTheme("Winter") end)
+pcall(function() Window:SetToggleKey(Enum.KeyCode.F3) end)
+
+local UnitsTab = Window:Tab({ Title = "Units", Icon = "users" })
+pcall(function() UnitsTab:Select() end)
+
+local container = UnitsTab.UIElements and UnitsTab.UIElements.ContainerFrame
+if not container then
+    warn("[TTD] WindUI tab container not found (library changed?)")
+    return
+end
+
+local function make(class, props, parent)
+    if class == "TextLabel" or class == "TextButton" or class == "TextBox" then
+        props.Font = props.Font or Enum.Font.GothamBold
+    end
+    props.BorderSizePixel = 0
+    return new(class, props, parent)
+end
+
+local root = make("Frame", {
+    Name = "TTDUnits",
+    Size = UDim2.new(1, 0, 0, 340),
+    BackgroundTransparency = 1,
+}, container)
+
+make("TextLabel", {
+    Size = UDim2.new(1, -8, 0, 36),
+    Position = UDim2.new(0, 4, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "❄️  Click-to-Spawn Unit Grid (Adds to Inventory)",
+    TextColor3 = COL.text,
+    TextSize = 15,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, root)
+
+local box = make("Frame", {
+    Size = UDim2.new(1, 0, 1, -40),
+    Position = UDim2.new(0, 0, 0, 40),
+    BackgroundColor3 = COL.bg,
+}, root)
+corner(box, 10)
+new("UIStroke", { Color = COL.accent, Thickness = 1.5, Transparency = 0.4 }, box)
+add_snow(box, 22)
+
+local search = make("TextBox", {
+    Size = UDim2.new(1, -84, 0, 30),
+    Position = UDim2.new(0, 10, 0, 4),
+    BackgroundTransparency = 1,
+    Text = "",
+    PlaceholderText = "Search units...",
+    PlaceholderColor3 = COL.dim,
+    TextColor3 = COL.text,
+    TextSize = 13,
+    Font = Enum.Font.Gotham,
+    ClearTextOnFocus = false,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, box)
+
+local counter = make("TextLabel", {
+    Size = UDim2.fromOffset(70, 30),
+    Position = UDim2.new(1, -78, 0, 4),
+    BackgroundTransparency = 1,
+    Text = "",
+    TextColor3 = Color3.fromRGB(120, 190, 255),
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Right,
+}, box)
+
+local list = make("ScrollingFrame", {
+    Size = UDim2.new(1, -12, 1, -42),
+    Position = UDim2.new(0, 6, 0, 36),
+    BackgroundTransparency = 1,
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.new(),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+}, box)
+new("UIGridLayout", {
+    CellSize = UDim2.new(0.25, -8, 0, 118),
+    CellPadding = UDim2.fromOffset(6, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, list)
+new("UIPadding", {
+    PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3),
+    PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 6),
+}, list)
+
+local function fit_height()
+    local h = container.AbsoluteSize.Y
+    if h > 0 then root.Size = UDim2.new(1, 0, 0, math.max(260, h - 16)) end
+end
+container:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit_height)
+fit_height()
+
+local cards = {} -- unit -> { card, stroke, dot }
+
+local function mark(u)
+    local c = cards[u]
+    if not c then return end
+    local sel = state.selected == u
+    c.stroke.Color = sel and Color3.new(1, 1, 1) or rarity_color(u.r)
+    c.stroke.Thickness = sel and 3 or 2
+    c.dot.Visible = (real_by_name[u.n] or local_by_name[u.n]) ~= nil
+end
+
+local function notify(title, text)
+    pcall(function()
+        WindUI:Notify({ Title = title, Content = text, Duration = 3 })
+    end)
+end
+
+-- нажал на карточку = юнит сразу в инвентаре
+local function spawn_unit(u)
+    local old = state.selected
+    state.selected = u
+    if old then mark(old) end
+    mark(u)
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local _, created = add_local_copy(u.n)
+            local shown = refresh_unit_inventory()
+            notify(u.d or u.n, (created and "Added to inventory" or "Already in inventory")
+                .. (shown and "" or " (inventory window not found)"))
+        end)
+        if not ok then
+            warn("[TTD] spawn error: " .. tostring(err))
+            notify("Spawn error", tostring(err))
+        end
+        mark(u)
+    end)
+end
+
+local function add_card(u, order)
+    local rcol = rarity_color(u.r)
+    local card = make("TextButton", {
+        LayoutOrder = order,
+        Text = "",
+        BackgroundColor3 = COL.card:Lerp(rcol, 0.28),
+    }, list)
+    corner(card, 10)
+    local stroke = new("UIStroke", {
+        Color = rcol,
+        Thickness = 2,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, card)
+    make("ImageLabel", {
+        Size = UDim2.new(1, -8, 0, 70),
+        Position = UDim2.new(0, 4, 0, 4),
+        BackgroundTransparency = 1,
+        Image = u.i or "",
+        ScaleType = Enum.ScaleType.Fit,
+    }, card)
+    -- подпись с именем под моделькой
+    local plate = make("Frame", {
+        Size = UDim2.new(1, -8, 0, 36),
+        Position = UDim2.new(0, 4, 1, -40),
+        BackgroundColor3 = COL.bg,
+        BackgroundTransparency = 0.25,
+        ZIndex = 4,
+    }, card)
+    corner(plate, 6)
+    local name = make("TextLabel", {
+        Size = UDim2.new(1, -4, 1, -4),
+        Position = UDim2.new(0, 2, 0, 2),
+        BackgroundTransparency = 1,
+        Text = (u.d:gsub("\\", "")),
+        TextColor3 = Color3.new(1, 1, 1),
+        TextTransparency = 0,
+        TextScaled = true,
+        TextWrapped = true,
+        ZIndex = 5,
+    }, plate)
+    new("UITextSizeConstraint", { MaxTextSize = 13, MinTextSize = 8 }, name)
+    local dot = make("Frame", {
+        Size = UDim2.fromOffset(10, 10),
+        Position = UDim2.new(1, -16, 0, 6),
+        BackgroundColor3 = COL.accent,
+        Visible = false,
+        ZIndex = 3,
+    }, card)
+    corner(dot, 5)
+    cards[u] = { card = card, stroke = stroke, dot = dot }
+    card.Activated:Connect(function() spawn_unit(u) end)
+    mark(u)
+end
+
+local function apply_search()
+    local q = string.lower(search.Text:match("^%s*(.-)%s*$"))
+    local changed = state.query ~= q
+    state.query = q
+    local shown = 0
+    for u, c in pairs(cards) do
+        local show = q == ""
+            or string.find(string.lower(u.d), q, 1, true) ~= nil
+            or string.find(string.lower(u.n), q, 1, true) ~= nil
+            or string.lower(u.r) == q
+        c.card.Visible = show
+        if show then shown = shown + 1 end
+    end
+    counter.Text = shown .. "/" .. #SORTED
+    if changed then list.CanvasPosition = Vector2.new(0, 0) end
+end
+search:GetPropertyChangedSignal("Text"):Connect(apply_search)
+
+-- карточки порциями, чтобы телефон не зависал
+task.spawn(function()
+    for i, u in ipairs(SORTED) do
+        local ok, err = pcall(add_card, u, i)
+        if not ok then warn("[TTD] card error: " .. tostring(err)) end
+        if i % 40 == 0 then
+            apply_search()
+            task.wait()
+        end
+    end
+    apply_search()
+end)
+
+local function refresh_marks()
+    for u in pairs(cards) do mark(u) end
+end
+
+task.spawn(function()
+    local ok, err = pcall(function()
+        patch_inventory()
+        scan_real()
+        hook_toggle_equip()
+    end)
+    if not ok then
+        warn("[TTD] inventory error: " .. tostring(err))
+        notify("Inventory error", tostring(err))
+    end
+    refresh_marks()
+end)
+
+pcall(function()
+    Window:OnOpen(function()
+        task.spawn(refresh_marks)
+    end)
+end)
+
+-- ============ вкладка Gems Spawner ============
+do
+    local GemsTab = Window:Tab({ Title = "Gems Spawner", Icon = "gem" })
+    local page = GemsTab.UIElements and GemsTab.UIElements.ContainerFrame
+
+    local target, enabled = nil, false
+    local real, written = {}, {} -- label -> цифра игры / то, что записали мы
+
+    local function is_gem_counter(label)
+        local found, node = false, label
+        while node and not node:IsA("PlayerGui") do
+            local n = string.lower(node.Name)
+            if n:find("shop") or n:find("price") or n:find("cost") or n:find("trad") then return false end
+            if n:find("gem") or n:find("diamond") then found = true end
+            node = node.Parent
+        end
+        return found
+    end
+
+    local SUFFIX = { k = 1e3, m = 1e6, b = 1e9 }
+    local function parse(text)
+        local num, suf = text:gsub("[,%s]", ""):match("^([%d%.]+)([KkMmBb]?)$")
+        num = tonumber(num)
+        if not num then return nil end
+        return num * (SUFFIX[suf:lower()] or 1)
+    end
+
+    local function commas(n)
+        local str = string.format("%.0f", n)
+        return (str:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+    end
+
+    local function apply_gems()
+        local pg = LP:FindFirstChild("PlayerGui")
+        if not pg then return 0 end
+        for _, d in ipairs(pg:GetDescendants()) do
+            if d:IsA("TextLabel") and real[d] == nil and parse(d.Text) and is_gem_counter(d) then
+                real[d] = parse(d.Text)
+            end
+        end
+        local count = 0
+        for label, base in pairs(real) do
+            if label.Parent then
+                if written[label] and label.Text ~= written[label] then
+                    real[label] = parse(label.Text) or base
+                end
+                written[label] = commas(target)
+                label.Text = written[label]
+                count = count + 1
+            end
+        end
+        return count
+    end
+
+    local function restore_gems()
+        for label, base in pairs(real) do
+            if label.Parent and written[label] then label.Text = commas(base) end
+        end
+        real, written = {}, {}
+    end
+
+    if page then
+        local function frame(class, props, parent, radius)
+            props.BorderSizePixel = 0
+            local o = new(class, props, parent)
+            corner(o, radius or 10)
+            return o
+        end
+
+        local function text(parent, value, x, size)
+            return new("TextLabel", {
+                Size = UDim2.new(1, -x - 8, 1, 0),
+                Position = UDim2.new(0, x, 0, 0),
+                BackgroundTransparency = 1,
+                Text = value,
+                TextColor3 = COL.text,
+                TextSize = size or 13,
+                Font = Enum.Font.GothamBold,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+            }, parent)
+        end
+
+        local panel = frame("Frame", {
+            Size = UDim2.new(1, 0, 0, 218),
+            BackgroundColor3 = COL.bg,
+        }, page, 14)
+        new("UIStroke", { Color = COL.accent, Thickness = 1.5, Transparency = 0.4 }, panel)
+        add_snow(panel, 14)
+
+        local header = new("Frame", {
+            Size = UDim2.new(1, 0, 0, 42),
+            BackgroundTransparency = 1,
+        }, panel)
+        text(header, "💎 Gems Spawner - Toilet Tower Defense ❄️", 14, 14)
+
+        local function row(y)
+            return frame("Frame", {
+                Size = UDim2.new(1, -20, 0, 50),
+                Position = UDim2.new(0, 10, 0, y),
+                BackgroundColor3 = COL.card,
+            }, panel)
+        end
+
+        -- переключатель
+        local toggle_row = row(44)
+        text(toggle_row, "Enable Gems Spawner", 14)
+        local switch = frame("TextButton", {
+            Size = UDim2.fromOffset(48, 26),
+            Position = UDim2.new(1, -60, 0.5, -13),
+            BackgroundColor3 = COL.card2,
+            Text = "",
+            AutoButtonColor = false,
+        }, toggle_row, 13)
+        local knob = frame("Frame", {
+            Size = UDim2.fromOffset(20, 20),
+            Position = UDim2.fromOffset(3, 3),
+            BackgroundColor3 = Color3.new(1, 1, 1),
+        }, switch, 10)
+
+        -- поле суммы
+        local input_row = row(100)
+        text(input_row, "Target Gems", 14)
+        local amount = frame("TextBox", {
+            Size = UDim2.new(0.55, 0, 0, 34),
+            Position = UDim2.new(0.45, -10, 0.5, -17),
+            BackgroundColor3 = COL.bg,
+            Text = "10000000",
+            PlaceholderText = "Amount",
+            PlaceholderColor3 = COL.dim,
+            TextColor3 = COL.text,
+            TextSize = 13,
+            Font = Enum.Font.GothamBold,
+            ClearTextOnFocus = false,
+        }, input_row, 8)
+
+        local spawn = frame("TextButton", {
+            Size = UDim2.new(1, -20, 0, 48),
+            Position = UDim2.new(0, 10, 0, 160),
+            BackgroundColor3 = COL.card,
+            Text = "Spawn Gems",
+            TextColor3 = COL.text,
+            TextSize = 14,
+            Font = Enum.Font.GothamBold,
+        }, panel)
+
+        local function notify_gems(message)
+            pcall(function()
+                WindUI:Notify({ Title = "Gems Spawner 💎", Content = message, Duration = 3 })
+            end)
+        end
+
+        local function set_enabled(v)
+            enabled = v
+            switch.BackgroundColor3 = v and COL.blue or COL.card2
+            knob.Position = v and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3)
+            if not v then
+                target = nil
+                restore_gems()
+            end
+        end
+        switch.Activated:Connect(function() set_enabled(not enabled) end)
+
+        spawn.Activated:Connect(function()
+            if not enabled then
+                notify_gems("Turn on the switch first")
+                return
+            end
+            local value = tonumber((amount.Text:gsub("[%s,]", "")))
+            if not value or value < 1 then
+                notify_gems("Enter amount")
+                return
+            end
+            target = math.floor(math.min(value, 999999999))
+            local ok, count = pcall(apply_gems)
+            if ok and count > 0 then
+                notify_gems("Gems: " .. commas(target))
+            else
+                target = nil
+                notify_gems("Gem counter not found")
+            end
+        end)
+
+        -- игра перерисовывает счётчик, поэтому подставляем заново
+        task.spawn(function()
+            while panel.Parent do
+                task.wait(0.5)
+                if enabled and target then pcall(apply_gems) end
+            end
+        end)
+    end
+
+    pcall(function() UnitsTab:Select() end)
+end
+
+-- шапка: − свернуть, + развернуть, ✕ закрыть полностью
+do
+    local main = Window.UIElements and Window.UIElements.Main
+    if not main then
+        main = container
+        while main.Parent and main.Parent:IsA("GuiObject") do main = main.Parent end
+    end
+
+    local pg = LP:WaitForChild("PlayerGui")
+    for _, name in ipairs({ "TTDMiniBar", "TTDToggle" }) do
+        local old = pg:FindFirstChild(name)
+        if old then old:Destroy() end
+    end
+
+    local window_gui = main:FindFirstAncestorOfClass("ScreenGui")
+    local mini_gui = new("ScreenGui", {
+        Name = "TTDMiniBar",
+        ResetOnSpawn = false,
+        DisplayOrder = 999998,
+        IgnoreGuiInset = window_gui and window_gui.IgnoreGuiInset or false,
+    }, pg)
+
+    local BG = Color3.fromRGB(10, 20, 38)
+    local mini = new("Frame", {
+        Size = UDim2.fromOffset(400, 52),
+        BackgroundColor3 = BG,
+        BorderSizePixel = 0,
+        Active = true,
+        Visible = false,
+    }, mini_gui)
+    corner(mini, 14)
+    new("UIStroke", { Color = COL.accent, Thickness = 1, Transparency = 0.6 }, mini)
+
+    local function caption(value, x, y, w, size, color, font)
+        new("TextLabel", {
+            Size = UDim2.new(1, w, 0, size + 4),
+            Position = UDim2.fromOffset(x, y),
+            BackgroundTransparency = 1,
+            Text = value,
+            TextColor3 = color,
+            TextSize = size,
+            Font = font,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+        }, mini)
+    end
+    caption("❄️", 14, 13, -374, 22, COL.accent, Enum.Font.GothamBold)
+    caption("TTD Units Spawner 🌟", 50, 13, -134, 15, COL.text, Enum.Font.GothamBold)
+
+    -- тонкие кнопки без фона, справа
+    local function icon_button(parent, glyph, from_right, z, action)
+        local b = new("TextButton", {
+            AnchorPoint = Vector2.new(1, 0),
+            Size = UDim2.fromOffset(34, 34),
+            Position = UDim2.new(1, -from_right, 0, 7),
+            BackgroundTransparency = 1,
+            Text = glyph,
+            TextColor3 = COL.text,
+            TextSize = 22,
+            Font = Enum.Font.Gotham,
+            ZIndex = z,
+        }, parent)
+        b.Activated:Connect(action)
+    end
+
+    -- ✕ прячет гуишку целиком (не уничтожает) — снова открыть можно плавающей
+    -- кнопкой "TTD Units 🌟" (OpenButton) или клавишей F3.
+    local collapsed = false
+    local function hide_all()
+        collapsed = false
+        mini.Visible = false
+        main.Visible = false
+    end
+
+    local function collapse()
+        local offset = main.AbsolutePosition - mini_gui.AbsolutePosition
+        mini.Size = UDim2.fromOffset(main.AbsoluteSize.X, 52)
+        mini.Position = UDim2.fromOffset(offset.X, offset.Y)
+        collapsed = true
+        mini.Visible = true
+        main.Visible = false
+    end
+
+    local function expand()
+        collapsed = false
+        mini.Visible = false
+        main.Visible = true
+    end
+
+    -- F3 открыл окно, пока оно свёрнуто: убираем шапку
+    main:GetPropertyChangedSignal("Visible"):Connect(function()
+        if main.Visible and collapsed then
+            collapsed = false
+            mini.Visible = false
+        end
+    end)
+
+    -- свёрнутую шапку можно перетаскивать
+    local drag_input, drag_start, start_pos
+    mini.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            drag_input, drag_start, start_pos = input, input.Position, mini.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if drag_input and (input == drag_input or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local d = input.Position - drag_start
+            mini.Position = UDim2.fromOffset(start_pos.X.Offset + d.X, start_pos.Y.Offset + d.Y)
+        end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if input == drag_input then drag_input = nil end
+    end)
+
+    -- накладка закрывает стандартные кнопки WindUI справа
+    local cover = new("TextButton", {
+        AnchorPoint = Vector2.new(1, 0),
+        Size = UDim2.fromOffset(128, 42),
+        Position = UDim2.new(1, -2, 0, 2),
+        BackgroundColor3 = BG,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 100,
+    }, main)
+    corner(cover, 12)
+
+    icon_button(main, "✕", 8, 101, hide_all)
+    icon_button(main, "−", 50, 101, collapse)
+    icon_button(mini, "✕", 8, 2, hide_all)
+    icon_button(mini, "+", 50, 2, expand)
+
+    pcall(function()
+        Window:OnDestroy(function() mini_gui:Destroy() end)
+    end)
+end
+
+print("[TTD] TTD Units Spawner ready (Gena Scripts): tap a unit to add it to inventory")
